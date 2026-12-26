@@ -1,0 +1,36 @@
+# VirtualChat (macOS)
+
+VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.2.0 public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
+
+## Build
+
+- macOS 14 or newer with Xcode Command Line Tools / Xcode; some modern native speech features depend on newer macOS.
+- From this directory, run `zsh build-mac.sh`. The script builds ARM64 and x86_64 and produces an ad-hoc-signed `build/VirtualChat.app`, including the restricted workspace file helper.
+- Open the built app. This is an ad-hoc local build, not notarized; review the source and build locally rather than bypassing system protections for unknown downloads.
+- Configure a compatible API provider, endpoint, model and your own API key in Settings. Multiple API connections and model-specific reasoning preferences are supported. No service credential is distributed.
+- Public builds use a fresh generic bundle identifier and local data namespace; they do not migrate data from private builds.
+
+## Capabilities and limitations
+
+- Seven interface languages, customization of background appearance and assistant persona, local conversation/memory, multiple API profiles, context length preview, local speech input.
+- Text chat works without any voicebank. Speech synthesis requires an independently installed, authorized GPT-SoVITS runtime and compatible user-supplied model/reference files; see `Resources/voice-setup/README.md` and `Resources/custom-voice/README.md`. **No voicebank or private installer package is included.**
+- Workspace features provide restricted file operations, optional sandbox execution, a local editor, and a separately isolated browser. Review and authorize access to a workspace or tools. macOS accessibility/microphone/speech permissions are controlled by the user.
+- Optional standalone browser installation: `bash Tests/WorkChrome/install-lightweight-runtime.sh`. This downloads a pinned official Chrome for Testing headless shell only when you explicitly run it. See `Tests/WorkChrome/RUNTIME.md`; check upstream updates before distribution.
+- Monaco Editor is distributed under its included MIT license and third-party notices in `Resources/MonacoOffline/`. Other optional runtimes (Chrome, Blender, GPT-SoVITS, etc.) are not distributed here and are governed by their upstream licenses. The app does not represent or reproduce any real VTuber or character.
+
+## Validation
+
+Local-only synthetic tests are under `Tests/`; examples:
+
+```sh
+bash Tests/ModelEfforts/run.sh
+bash Tests/APICredentialFiles/run.sh
+bash Tests/ContextPreview/run.sh
+bash Tests/WorkFiles/run.sh
+```
+
+Some optional integration tests require independently installed local voice/browser runtimes, permission grants or a mock local API; these tests do not imply those dependencies are included. Keep all private models, recording data, credentials, runtime artifacts and personal content out of version control.
+
+## License and data
+
+No open-source license is implied for the app itself by publication of source; the copyright holder may choose a license separately. Third-party license notices remain intact. API credentials are stored in user-private local files rather than the repository, and are not bundled. Only configure providers and tools you trust. Review the code and applicable dependencies before enabling any external service.
