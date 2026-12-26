@@ -14,6 +14,10 @@ struct WorkProjectExplorer: View {
     @State private var issue: String?
     @State private var truncated = false
     @State private var copied = false
+    @AppStorage(DefaultFileOpener.preferenceKey) private var defaultAppPath=""
+    @State private var showExternalConfirm=false
+    @State private var externalRequested:String?
+    @State private var externalApp:URL?
 
     static func entries(_ text: String) -> ([String], Bool) {
         let limit = "（列表已截断，请进一步缩小目录范围）"
@@ -39,8 +43,35 @@ struct WorkProjectExplorer: View {
         let path = (directory + [item]).joined(separator: "/")
         do {
             guard let files else { return }
-            preview = Self.excerpt(try files.read(relative: path)); selection = path
+            // The list already came from the isolated sandbox; validate an exact
+            // listed ordinary document before offering an external open action.
+            do {preview=Self.excerpt(try files.read(relative:path));selection=path}
+            catch {
+                _=try DefaultFileOpener.file(root:root,relative:path,listed:lines)
+                selection=path;issue="此文件无法在内置文本预览器显示，可用默认应用打开。"
+            }
         } catch { issue = error.localizedDescription }
+    }
+    private func requestExternal(){
+        do {
+            guard let selected=selection,let files else{return}
+            let entries=Self.entries(try files.list(relative:here)).0
+            let url=try DefaultFileOpener.file(root:root,relative:selected,listed:entries)
+            let app=try DefaultFileOpener.target(for:url,preferred:defaultAppPath)
+            externalRequested=selected;externalApp=app;showExternalConfirm=true
+        } catch {issue=error.localizedDescription}
+    }
+    private func openExternal(){
+        defer{externalRequested=nil;externalApp=nil}
+        do{
+            guard let requested=externalRequested,requested==selection,let app=externalApp,let files else{return}
+            let entries=Self.entries(try files.list(relative:here)).0
+            let url=try DefaultFileOpener.file(root:root,relative:requested,listed:entries)
+            guard try DefaultFileOpener.target(for:url,preferred:defaultAppPath)==app else{throw WorkFileFailure.conflict}
+            NSWorkspace.shared.open([url],withApplicationAt:app,configuration:.init()){_,error in
+                if let error{DispatchQueue.main.async{issue=error.localizedDescription}}
+            }
+        }catch{issue=error.localizedDescription}
     }
     var body: some View {
         VStack(spacing: 12) {
@@ -79,9 +110,14 @@ struct WorkProjectExplorer: View {
             HStack {
                 Text("仅浏览所选工作区").font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Button("用默认应用打开…"){requestExternal()}.disabled(selection.map{!DefaultFileOpener.nonExecutableDocuments.contains(($0 as NSString).pathExtension.lowercased())} ?? true)
                 Button(copied ? "已复制" : "复制路径") { if let selection { NSPasteboard.general.clearContents(); copied = NSPasteboard.general.setString(selection, forType: .string) } }.disabled(selection == nil)
                 Button("插入相对路径") { if let selection { onInsert(selection); dismiss() } }.disabled(selection == nil)
             }
         }.buttonBorderShape(.capsule).padding(18).frame(minWidth: 540, idealWidth: 690, minHeight: 370, idealHeight: 470).onAppear { refresh() }
+        .alert("使用外部应用打开文件？",isPresented:$showExternalConfirm){
+            Button("取消",role:.cancel){externalRequested=nil;externalApp=nil}
+            Button("打开"){openExternal()}
+        } message:{Text((externalRequested ?? "")+" → "+(externalApp.map(DefaultFileOpener.display) ?? "")+"\n外部应用不受 VirtualChat 文件沙箱限制。") }
     }
 }

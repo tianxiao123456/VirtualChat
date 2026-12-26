@@ -23,7 +23,7 @@
 没有匹配的对话|No matching conversations|一致する会話はありません|Aucune conversation correspondante|일치하는 대화 없음|Keine passenden Gespräche
 今天，聊点什么？|What shall we talk about today?|今日は何を話そう？|De quoi parlons-nous aujourd’hui ?|오늘은 무슨 이야기를 할까요?|Worüber sprechen wir heute?
 今天，做点什么？|What shall we do today?|今日は何をしよう？|Que faisons-nous aujourd’hui ?|오늘은 무엇을 할까요?|Was machen wir heute?
-给伙伴发消息…|Message VirtualChat…|VirtualChatにメッセージ…|Écrire à VirtualChat…|VirtualChat에게 메시지 보내기…|Nachricht an VirtualChat…
+给伙伴发消息…|Message Xiaolü…|小緑にメッセージ…|Écrire à Xiaolü…|샤오뤼에게 메시지 보내기…|Nachricht an Xiaolü…
 描述想完成的工作…|Describe the task…|作業内容を入力…|Décrivez la tâche…|작업 내용 입력…|Aufgabe beschreiben…
 输入消息|Enter message|メッセージを入力|Saisir un message|메시지 입력|Nachricht eingeben
 工作任务|Work task|作業タスク|Tâche|작업 과제|Arbeitsaufgabe
@@ -318,7 +318,7 @@ App 输出音量|App output volume|アプリ出力音量|Volume de l’applicati
 选择|Choose|選択|Choisir|선택|Auswählen
 默认|Default|デフォルト|Par défaut|기본값|Standard
 覆盖|Replace|上書き|Remplacer|덮어쓰기|Ersetzen
-个人 AI 伙伴|Unofficial AI fan companion|非公式 AI ファンパートナー|Compagnon IA de fans non officiel|비공식 AI 팬 동반자|Inoffizieller KI-Fanbegleiter
+非官方 AI 同人伙伴|Unofficial AI fan companion|非公式 AI ファンパートナー|Compagnon IA de fans non officiel|비공식 AI 팬 동반자|Inoffizieller KI-Fanbegleiter
 本地声库就绪|Local voice ready|ローカル音声準備完了|Voix locale prête|로컬 음성 준비 완료|Lokale Stimme bereit
 本地声库未安装|Local voice not installed|ローカル音声未インストール|Voix locale non installée|로컬 음성 미설치|Lokale Stimme nicht installiert
 安装本地声库|Install local voice|ローカル音声をインストール|Installer la voix locale|로컬 음성 설치|Lokale Stimme installieren

@@ -3,7 +3,7 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum StudioTab: String, CaseIterable { case chat = "陪聊", call = "语音通话", work = "工作", speech = "朗读", library = "音频库" }
+private enum StudioTab: String, CaseIterable { case chat = "陪聊", call = "语音通话", work = "工作", speech = "朗读", library = "音频库", extensions = "扩展" }
 private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 private enum Persona {
     static let text: String = {
@@ -29,10 +29,15 @@ private enum Persona {
     @Published var chatDraft = "" { didSet { saveDraft() } }
     @Published var chatAttachments: [ChatAttachment] = []
     @Published var pending: ChatMessage?
+    @Published private(set) var pendingAccepted=false
+    @Published private(set) var replyDraft:ChatReplyReference?
+    var waitingForReply:Bool { pending != nil || busy == "正在重新生成回复…" }
     @Published var speechDraft = ""
     @Published var busy = ""
     @Published var status = ""
     @Published var lastFile: URL?
+    @Published private(set) var playingMessageID:UUID?
+    @Published private(set) var messageAudioRevision=0
     @Published var playing = false
     @Published var paused = false
     @Published var position: Double = 0
@@ -57,14 +62,46 @@ private enum Persona {
     private var memoryConsentEndpoint: String?
     private var store: ConversationStore?
     private let draftCache = try? LocalDraftCache(mode:"chat")
+    private let replyCache = try? LocalDraftCache(mode:"chat-reply")
+    private var unsentReplies:[UUID:ChatReplyReference]=[:]
     private var unsentDrafts: [UUID:String] = [:]
     private var unsentAttachments: [UUID:[ChatAttachment]] = [:]
     private var clockTimer: Timer?
     private var archiveDirty = false
+    private var warmVoice:CallVoiceSession?
+    private var warmVersion=""
+    private var warmProfile:CustomVoiceProfile?
+    private var warmIdleTask:Task<Void,Never>?
+    func prepareWarmVoice(version:String,profile:CustomVoiceProfile?) -> CallVoiceSession?{
+        guard VoiceSetup.isReadyForVoice(version,profile:profile) else{releaseWarmVoice();return nil}
+        let selected=version=="custom" ? profile:nil
+        if warmVoice==nil || warmVersion != version || warmProfile != selected{
+            releaseWarmVoice();let session=CallVoiceSession(version:version,profile:selected,fast:false)
+            warmVoice=session;warmVersion=version;warmProfile=selected;session.prewarm()
+        }
+        warmIdleTask?.cancel()
+        warmIdleTask=Task{[weak self] in
+            do{try await Task.sleep(for:.seconds(240))}catch{return}
+            guard let self,!Task.isCancelled else{return}
+            if self.busy.isEmpty{self.releaseWarmVoice()}
+            else{_ = self.prepareWarmVoice(version:version,profile:selected)}
+        }
+        return warmVoice
+    }
+    func takeWarmVoice(version:String,profile:CustomVoiceProfile?)->CallVoiceSession?{
+        guard busy.isEmpty,warmVersion==version,warmProfile==(version=="custom" ? profile:nil) else{return nil}
+        warmIdleTask?.cancel();warmIdleTask=nil;let worker=warmVoice;warmVoice=nil;warmVersion="";warmProfile=nil;return worker
+    }
+    func adoptWarmVoice(_ worker:CallVoiceSession,version:String,profile:CustomVoiceProfile?){
+        releaseWarmVoice();warmVoice=worker;warmVersion=version;warmProfile=version=="custom" ? profile:nil
+        _ = prepareWarmVoice(version:version,profile:profile)
+    }
+    func releaseWarmVoice(){warmIdleTask?.cancel();warmIdleTask=nil;warmVoice?.close();warmVoice=nil;warmVersion="";warmProfile=nil}
     private var active: UUID?
     private var job: Task<Void,Never>?
     private var audio: AVAudioPlayer?
     private var clips: [String: URL] = [:]
+    private let messageAudio=MessageAudioIndex()
     private let historyKey = "virtualchat.studio.history.v1"
     override init() {
         super.init()
@@ -93,7 +130,19 @@ private enum Persona {
         history=store.selected.messages
         chatDraft=unsentDrafts[store.selectedID] ?? draftCache?.text(for:store.selectedID) ?? ""
         chatAttachments=unsentAttachments[store.selectedID] ?? []
-        pending=nil; archiveDirty=false; archiveIssue=""
+        let ref=unsentReplies[store.selectedID]?.targetID ?? replyCache?.text(for:store.selectedID).flatMap(UUID.init(uuidString:))
+        replyDraft=ref.flatMap{target in history.first{$0.id==target}}.flatMap(ChatReplyReference.make)
+        pending=nil;pendingAccepted=false; archiveDirty=false; archiveIssue=""
+    }
+    func setReply(_ message:ChatMessage?) {
+        guard busy.isEmpty,let session=conversationID else{return}
+        let selected=message.flatMap{m in history.first{$0.id==m.id}}.flatMap(ChatReplyReference.make)
+        replyDraft=selected;unsentReplies[session]=selected
+        try? replyCache?.set(selected?.targetID.uuidString ?? "",for:session)
+    }
+    private func clearReplyAfterSend(){
+        if let session=conversationID {unsentReplies[session]=nil;try? replyCache?.remove(session)}
+        replyDraft=nil
     }
     private func saveDraft() {
         guard let id=conversationID else{return}
@@ -140,7 +189,7 @@ private enum Persona {
     }
     func removeConversation(_ id:UUID) {
         guard safeToSwitch(), let store else { return }
-        do { try store.remove(id); unsentDrafts[id]=nil;unsentAttachments[id]=nil; try? draftCache?.remove(id);loadSelected(); stopAudio(); status="已删除所选对话；语音文件未删除。" }
+        do { let removed=conversations.first(where:{$0.id==id})?.messages ?? [];try store.remove(id);for m in removed {messageAudio.forget(m.id)}; unsentDrafts[id]=nil;unsentAttachments[id]=nil;unsentReplies[id]=nil;try? replyCache?.remove(id); try? draftCache?.remove(id);loadSelected(); stopAudio(); status="已删除所选对话；语音文件未删除。" }
         catch { status="删除失败：" + error.localizedDescription }
     }
     func search(_ text:String) -> [SavedConversation] { store?.search(text) ?? [] }
@@ -165,18 +214,18 @@ private enum Persona {
         let board=NSPasteboard.general; board.clearContents(); board.setString(text,forType:.string); status="已复制。"
     }
     func stopAudio() {
-        audio?.stop(); audio=nil; playing=false; paused=false; position=0; duration=0
+        audio?.stop(); audio=nil; playing=false; paused=false; playingMessageID=nil; position=0; duration=0
         clockTimer?.invalidate(); clockTimer=nil
     }
     func cancel() {
         outgoingContextPreview=nil
-        active = nil; job?.cancel(); job = nil; pending = nil; busy = ""; stopAudio()
+        active = nil; job?.cancel(); job = nil; pending = nil;pendingAccepted=false; busy = ""; stopAudio()
         status = "已停止。"
     }
-    func play(_ file: URL, autoplay:Bool=true) {
+    func play(_ file: URL, autoplay:Bool=true, messageID:UUID?=nil) {
         do {
             stopAudio(); let player = try AVAudioPlayer(contentsOf: file)
-            audio = player; player.delegate = self; player.enableRate=true; player.rate=playbackRate; player.volume=outputVolume
+            audio = player; player.delegate = self; player.enableRate=true; player.rate=messageID.map{messageAudio.rate(for:$0,fallback:playbackRate)} ?? playbackRate; player.volume=outputVolume;playingMessageID=messageID
             player.prepareToPlay(); lastFile=file; duration=player.duration; position=0
             playing = autoplay && player.play(); paused = !playing
             status = autoplay ? (playing ? "正在播放" : "无法开始播放，可导出 WAV 后再试。") : "生成完成，点击播放即可试听。"
@@ -221,26 +270,51 @@ private enum Persona {
             self?.status = flag ? "播放结束。" : "播放中断。"
         }
     }
+    func audioForMessage(_ id:UUID)->URL? {messageAudio.file(for:id)}
+    func rateForMessage(_ id:UUID)->Float {messageAudio.rate(for:id,fallback:playbackRate)}
+    func setMessageRate(_ rate:Float,for id:UUID) {
+        messageAudio.setRate(rate,for:id);messageAudioRevision &+= 1
+        if playingMessageID==id {audio?.rate=rateForMessage(id)}
+    }
+    func replayMessage(_ id:UUID){
+        guard busy.isEmpty,let file=messageAudio.file(for:id) else{return}
+        play(file,messageID:id)
+    }
+    func exportMessage(_ id:UUID){
+        guard let file=messageAudio.file(for:id) else{return};exportWAV(file)
+    }
+    private func bindMessageAudio(_ file:URL,to id:UUID?){
+        if let id {messageAudio.remember(file,for:id);messageAudioRevision &+= 1}
+    }
     func speak(_ text: String, version: String, profile: CustomVoiceProfile? = nil, for message: UUID? = nil, playAfter: Bool = true) {
         guard busy.isEmpty, !clean(text).isEmpty else { return }
         let profileKey = version == "custom" ? ((try? JSONEncoder().encode(profile))?.base64EncodedString() ?? "") : ""
         let cacheKey = message.map { $0.uuidString + ":" + version + ":" + profileKey }
         if let cacheKey, let file = clips[cacheKey], FileManager.default.fileExists(atPath: file.path) {
-            lastFile = file; play(file, autoplay:playAfter); return
+            bindMessageAudio(file,to:message);lastFile = file; play(file, autoplay:playAfter,messageID:message); return
         }
+        let warmed=prepareWarmVoice(version:version,profile:profile)
+        let warmProducer:(@Sendable(String)async throws->URL)?
+        if let warmed{warmProducer={@Sendable text in try await warmed.synthesize(text:text,timeout:180,lowLatency:false)}}else{warmProducer=nil}
         stopAudio(); let id = UUID(); active = id; busy = "正在本机合成语音…"; status = ""
         job = Task { [weak self] in
             guard let self else { return }
             do {
-                let file = try await LongSpeech.synthesize(text: clean(text), version: version, profile: profile) { [weak self] done,total in
+                let generated = try await LongSpeech.synthesize(text: clean(text), version: version, profile: profile,warmProducer:warmProducer) { [weak self] done,total in
                     Task { @MainActor [weak self] in
                         guard let self, self.active == id else { return }
                         self.busy = total > 1 ? "正在本机合成 · \(done)/\(total) 段" : "正在本机合成语音…"
                     }
                 }
                 guard active == id, !Task.isCancelled else { return }
+                let voiceName=version=="custom" ? (profile?.name ?? "自定义声库") : "VirtualChat 伙伴"+version
+                let file:URL
+                do {file=try VoiceFileNaming.publish(generated,voice:voiceName,text:clean(text))}
+                catch {file=generated} // Preserve valid generated audio if a rename is unavailable.
                 if let cacheKey { clips[cacheKey] = file }
-                lastFile = file; play(file,autoplay:playAfter)
+                bindMessageAudio(file,to:message)
+                lastFile = file; play(file,autoplay:playAfter,messageID:message)
+                if file==generated {status="语音已生成，但命名未能更新；原文件已保留。"}
             } catch {
                 if active == id { status = "朗读失败：" + error.localizedDescription }
             }
@@ -280,7 +354,7 @@ private enum Persona {
         let context=ConversationMemory.context(store?.selected.memory,in:history)
         var messages=context.messages
         let draft=clean(chatDraft)
-        if !draft.isEmpty || !chatAttachments.isEmpty {messages.append(ChatMessage(role:"user",content:draft,attachments:chatAttachments))}
+        if !draft.isEmpty || !chatAttachments.isEmpty {messages.append(ChatMessage(role:"user",content:draft,attachments:chatAttachments,replyTo:replyDraft))}
         let longMemory=userMemory.permitted(settings.baseURL) && conversationID != nil ? userMemory.context(excluding:conversationID) : nil
         return ContextPreviewSnapshot.make(messages:messages,applicationPrompt:ContextTextMeasure(persona),
             conversationMemory:context.memory.map(ContextTextMeasure.init),longTermMemory:longMemory.map(ContextTextMeasure.init),
@@ -302,8 +376,8 @@ private enum Persona {
         do {key=try apiKey ?? KeyStore.load(baseURL:settings.baseURL)}
         catch {status="API 密钥不可用："+error.localizedDescription;return}
         stopAudio(); let id = UUID(); active = id; busy = "正在等待 AI 回复…"; status = ""
-        let turn = ChatMessage(role: "user", content: text,attachments:chatAttachments)
-        pending = turn
+        let turn = ChatMessage(role: "user", content: text,attachments:chatAttachments,replyTo:replyDraft)
+        pendingAccepted=false;pending = turn
         let context = ConversationMemory.context(store?.selected.memory, in: history)
         outgoingContextPreview=ContextPreviewSnapshot.make(messages:context.messages+[turn],applicationPrompt:ContextTextMeasure(persona),
             conversationMemory:context.memory.map(ContextTextMeasure.init),longTermMemory:approvedMemory.map(ContextTextMeasure.init),
@@ -311,7 +385,10 @@ private enum Persona {
         job = Task { [weak self] in
             guard let self else { return }
             do {
-                let answer = try await ChatAPI.reply(settings: settings, apiKey: key, messages: context.messages + [turn], persona: persona, conversationMemory: context.memory,userMemory:approvedMemory)
+                let answer = try await ChatAPI.reply(settings: settings, apiKey: key, messages: context.messages + [turn], persona: persona, conversationMemory: context.memory,userMemory:approvedMemory,onAccepted:{[weak self] in
+                    guard let self,self.active==id,self.pending?.id==turn.id,!Task.isCancelled else{return}
+                    self.pendingAccepted=true
+                })
                 guard active == id, !Task.isCancelled else { return }
                 let msg = ChatMessage(role: "assistant", content: answer)
                 history += [turn, msg]
@@ -319,12 +396,12 @@ private enum Persona {
                 outgoingContextPreview=nil
                 let saved=persist()
                 let memoryStatus = saved ? compactMemory() : nil
-                chatDraft = ""; chatAttachments=[]; if let id=conversationID {unsentAttachments[id]=nil}; pending = nil; active = nil; busy = ""; job = nil
+                chatDraft = ""; chatAttachments=[]; clearReplyAfterSend(); if let id=conversationID {unsentAttachments[id]=nil}; pending = nil;pendingAccepted=false; active = nil; busy = ""; job = nil
                 if autoRead && saved { speak(answer, version: version, profile: profile, for: msg.id) }
                 else if saved { status = memoryStatus ?? "回复已保存到本机。" }
             } catch {
                 guard active == id else { return }
-                pending = nil; active = nil; busy = ""; job = nil;outgoingContextPreview=nil
+                pending = nil;pendingAccepted=false; active = nil; busy = ""; job = nil;outgoingContextPreview=nil
                 status = "发送失败：" + error.localizedDescription
             }
         }
@@ -353,7 +430,9 @@ private enum Persona {
                 let answer=try await ChatAPI.reply(settings:settings,apiKey:key,messages:context.messages,persona:persona,conversationMemory:context.memory,userMemory:approvedMemory)
                 guard active == id,!Task.isCancelled else { return }
                 let msg=ChatMessage(role:"assistant",content:answer)
+                let replaced=history[history.count-1].id
                 history[history.count-1]=msg
+                if replyDraft?.targetID==replaced {clearReplyAfterSend()};messageAudio.forget(replaced)
                 StudioNotifications.shared.emit(.chatReply,id:msg.id)
                 outgoingContextPreview=nil
                 let saved=persist(); let memoryStatus = saved ? compactMemory() : nil; active=nil; busy=""; job=nil
@@ -426,7 +505,15 @@ private struct StudioView: View {
     @AppStorage("studio.appearance") private var appearance = "scheduled"
     @AppStorage("studio.timeZone") private var timeZone = "system"
     @AppStorage("studio.background.v1") private var backgroundData = Data()
+    @AppStorage(StudioTonePreference.key) private var toneData=Data()
+    @State private var previewTone:StudioTonePreference?
+    private var activeTone:StudioTonePreference{previewTone ?? StudioTonePreference.load(toneData)}
     @AppStorage("studio.customVoice.v1") private var voiceData = Data()
+    @AppStorage("studio.personalProfile.v1") private var personalProfileData=Data()
+    @AppStorage(IdleSleepPrevention.preferenceKey) private var preventIdleSleep=false
+    @AppStorage(StudioShortcutPreferences.key) private var shortcutData=Data()
+    private var shortcuts:StudioShortcutPreferences{.load(shortcutData)}
+    @StateObject private var idleSleep=IdleSleepPrevention()
     @State private var resolvedScheme: ColorScheme?
     @State private var themeInitialized = false
     @State private var themeRefresh = 0
@@ -442,7 +529,12 @@ private struct StudioView: View {
     }
     private func showSettings(_ section: Int = 0) { settingsRoute=SettingsRoute(id:section) }
     private var effectivePrompt: String { custom && !clean(prompt).isEmpty ? clean(prompt) : Persona.text }
+    private var companionPrompt:String {effectivePrompt+(PersonalProfile.from(personalProfileData).promptFragment ?? "")}
     private var locked: Bool { !model.busy.isEmpty || call.active }
+    private var agentResponding:Bool {
+        model.waitingForReply || (work.running && work.pendingApprovalID==nil) || (call.active && [.thinking,.synthesizing,.speaking].contains(call.phase)) || (model.playing && model.playingMessageID != nil)
+    }
+    private var shouldPreventSleep:Bool {preventIdleSleep && agentResponding}
     private var supportsVoice: Bool {
         #if arch(arm64)
         true
@@ -462,14 +554,15 @@ private struct StudioView: View {
         do{
             let cfg=try savedAPIProfiles.resolve(selection:chatProfileSelection,fallback:defaultAPISettings,modelOverride:chatModelOverride,effort:chatEffort)
             let key=try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:cfg.baseURL)
+            if autoRead && !quietNow && voiceReady && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
             if regenerate{
-                model.regenerate(settings:cfg,persona:effectivePrompt,autoRead:autoRead && voiceReady && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
+                model.regenerate(settings:cfg,persona:companionPrompt,autoRead:autoRead && voiceReady && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
             }else{
-                model.send(settings:cfg,persona:effectivePrompt,autoRead:autoRead && voiceReady && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
+                model.send(settings:cfg,persona:companionPrompt,autoRead:autoRead && voiceReady && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
             }
         }catch{model.status="API 配置不可用："+error.localizedDescription}
     }
-    private var accent: Color { StudioTheme.accent(scheme) }
+    private var accent: Color { activeTone.accent(scheme) }
     private let pageCurve = Animation.timingCurve(0.22,0.82,0.24,1,duration:0.38)
     var body: some View {
         Group {
@@ -504,10 +597,22 @@ private struct StudioView: View {
             }
         }
         .environment(\.locale,AppLanguage.resolve(interfaceLanguage).locale)
+        .environment(\.studioTone,activeTone)
+        .tint(accent).accentColor(activeTone.isCustom ? accent:nil)
         .onAppear{
             StudioNotifications.shared.setLocalizationResolver {AppLanguage.localized($0)}
             StudioNotifications.shared.activate()
         }
+    }
+    private func toneSidebarRow(_ item:StudioTab,_ title:String,_ icon:String)->some View{
+        Button{tab=item}label:{
+            Label(LocalizedStringKey(title),systemImage:icon).font(.callout.weight(current==item ? .semibold:.regular))
+                .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,9).padding(.vertical,7)
+                .foregroundStyle(current==item ? accent:Color.primary)
+                .background(current==item ? accent.opacity(scheme == .dark ? 0.20:0.13):Color.clear,in:RoundedRectangle(cornerRadius:10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(current==item ? .isSelected:[])
+        .listRowBackground(Color.clear)
     }
     private var studioWorkspace: some View {
         NavigationSplitView {
@@ -520,13 +625,23 @@ private struct StudioView: View {
                         .lineLimit(1).minimumScaleFactor(0.85)
                         .accessibilityLabel("VirtualChat")
                 }.padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 19)
-                List(selection: $tab) {
+                List(selection:activeTone.isCustom ? nil:$tab) {
                     Section("工作室") {
-                        Label("陪聊", systemImage: "bubble.left.and.bubble.right").tag(StudioTab.chat)
-                        Label("语音通话", systemImage: "phone").tag(StudioTab.call)
-                        Label("工作", systemImage: "briefcase").tag(StudioTab.work)
-                        Label("文字转语音", systemImage: "waveform").tag(StudioTab.speech)
-                        Label("音频库", systemImage: "folder").tag(StudioTab.library)
+                        if activeTone.isCustom {
+                            toneSidebarRow(.chat,"陪聊","bubble.left.and.bubble.right")
+                            toneSidebarRow(.call,"语音通话","phone")
+                            toneSidebarRow(.work,"工作","briefcase")
+                            toneSidebarRow(.extensions,"扩展","puzzlepiece.extension")
+                            toneSidebarRow(.speech,"文字转语音","waveform")
+                            toneSidebarRow(.library,"音频库","folder")
+                        }else{
+                            Label("陪聊",systemImage:"bubble.left.and.bubble.right").tag(StudioTab.chat)
+                            Label("语音通话",systemImage:"phone").tag(StudioTab.call)
+                            Label("工作",systemImage:"briefcase").tag(StudioTab.work)
+                            Label("扩展",systemImage:"puzzlepiece.extension").tag(StudioTab.extensions)
+                            Label("文字转语音",systemImage:"waveform").tag(StudioTab.speech)
+                            Label("音频库",systemImage:"folder").tag(StudioTab.library)
+                        }
                     }
                     if current == .work && work.ready {
                         Section {
@@ -548,7 +663,7 @@ private struct StudioView: View {
                                     .buttonStyle(.plain).disabled(work.running).help("新建工作对话 · ⌘N").accessibilityLabel("新建工作对话")
                             }
                         }
-                    } else if current != .call && model.archiveAvailable {
+                    } else if current != .call && current != .extensions && model.archiveAvailable {
                         Section {
                             HStack(spacing:5) {
                                 Image(systemName:"magnifyingglass").foregroundStyle(.secondary).font(.caption)
@@ -578,11 +693,11 @@ private struct StudioView: View {
                                 Text("最近对话")
                                 Spacer()
                                 Button { model.newConversation(); tab = .chat; query="" } label:{ Image(systemName:"plus") }
-                                    .buttonStyle(.plain).disabled(locked).help("新建对话，保留原记录 · ⌘N").accessibilityLabel("新建对话")
+                                    .buttonStyle(.plain).disabled(locked).help(shortcuts.hint("新建对话，保留原记录",.newConversation)).accessibilityLabel("新建对话")
                             }
                         }
                     }
-                }.listStyle(.sidebar)
+                }.listStyle(.sidebar).scrollContentBackground(activeTone.isCustom ? .hidden:.automatic)
                 VStack(alignment: .leading, spacing: 10) {
                     Divider()
                     HStack(spacing: 7) {
@@ -600,11 +715,11 @@ private struct StudioView: View {
                         Text(installError).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                     }
                     Button { showSettings() } label: { Label("设置", systemImage: "gearshape") }
-                        .buttonStyle(.plain).disabled(locked).keyboardShortcut(",", modifiers: .command).help("打开设置 · ⌘,")
+                        .buttonStyle(.plain).disabled(locked).keyboardShortcut(current == .call || current == .extensions ? shortcuts.keyboard(.settings):nil).help(shortcuts.hint("打开设置",.settings))
                         .padding(.top, 4)
-                    Text("个人 AI 伙伴").font(.caption2).foregroundStyle(.secondary)
+                    Text("非官方 AI 同人伙伴").font(.caption2).foregroundStyle(.secondary)
                 }.padding(16)
-            }.navigationSplitViewColumnWidth(min: 196, ideal: 218, max: 260)
+            }.background(activeTone.surface(scheme,.sidebar)).navigationSplitViewColumnWidth(min: 196, ideal: 218, max: 260)
         } detail: {
             ZStack {
                 StudioBackdrop(background: background)
@@ -616,6 +731,7 @@ private struct StudioView: View {
                         blocked:!model.busy.isEmpty || model.playing || work.running,onSettings:{showSettings()})
                 }
                 else if current == .speech { speech }
+                else if current == .extensions {WorkExtensionsView(plugins:work.plugins,skills:work.skills,locked:work.running)}
                 else if current == .work { WorkModeView(model:work,computer:work.computer,settings:workSettings,defaultBase:base,defaultModel:apiModel,modelChoice:$workModelOverride,reasoning:$workEffort,apiProfiles:savedAPIProfiles,profileSelection:$workProfileSelection,originalPersona:effectivePrompt,audioBusy:locked || model.playing,onSettings:{showSettings()}) }
                 else {
                     VStack(spacing:0) {
@@ -629,15 +745,15 @@ private struct StudioView: View {
             }
             .animation(reduceMotion ? nil : pageCurve,value:current)
             .modifier(StudioTooltipHost())
-            .navigationTitle(LocalizedStringKey(current == .chat ? "会客室" : (current == .call ? "语音通话" : (current == .speech ? "语音工作室" : (current == .work ? "工作区" : "音频库")))))
+            .navigationTitle(LocalizedStringKey(current == .chat ? "会客室" : (current == .call ? "语音通话" : (current == .speech ? "语音工作室" : (current == .work ? "工作区" : (current == .extensions ? "扩展":"音频库"))))))
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if current == .chat {
                         chatToolbarActions
                     } else if current == .speech || current == .library {
-                        Button { showSettings() } label: { Label("设置", systemImage: "gearshape") }.disabled(locked).help("设置 · ⌘,")
+                        Button { showSettings() } label: { Label("设置", systemImage: "gearshape") }.disabled(locked).keyboardShortcut(shortcuts.keyboard(.settings)).help(shortcuts.hint("打开设置",.settings))
                         if locked || model.playing {
-                            Button { model.cancel() } label: { Label("停止", systemImage: "stop.fill") }.help("停止生成或播放")
+                            Button { model.cancel() } label: { Label("停止", systemImage: "stop.fill") }.keyboardShortcut(shortcuts.keyboard(.stop)).help(shortcuts.hint("停止生成或播放",.stop))
                         }
                     }
                 }
@@ -649,8 +765,38 @@ private struct StudioView: View {
         .tint(accent)
         .preferredColorScheme(resolvedScheme)
         .overlay { fadeColor.opacity(fadeOpacity).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
-        .onAppear { installed = VoiceSetup.isInstalled }
-        .onChange(of:tab){_,_ in chatActionsOpen=false;chatAppearanceOpen=false}
+         .onAppear { installed = VoiceSetup.isInstalled;idleSleep.update(enabled:preventIdleSleep,active:agentResponding)
+            if autoRead && !quietNow && voiceReady && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
+        }
+        .onChange(of:shouldPreventSleep){_,_ in idleSleep.update(enabled:preventIdleSleep,active:agentResponding)}
+        .onDisappear{idleSleep.update(enabled:false,active:false)}
+        .onChange(of:tab){_,_ in chatActionsOpen=false;chatAppearanceOpen=false
+            if current == .call {
+                if voiceReady && !call.active {
+                    let transferred=model.takeWarmVoice(version:voice,profile:voiceProfile)
+                    model.releaseWarmVoice();call.primeVoice(version:voice,profile:voiceProfile,reused:transferred)
+                }else{model.releaseWarmVoice()}
+            }else if !call.active{
+                if autoRead && !quietNow && voiceReady{
+                    if let worker=call.takeIdleWarmVoice(version:voice,profile:voiceProfile){model.adoptWarmVoice(worker,version:voice,profile:voiceProfile)}
+                    else{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
+                }else{call.discardIdleWarmVoice()}
+            }
+        }
+        .onChange(of:call.active){_,active in
+            if !active,current == .call,voiceReady{call.primeVoice(version:voice,profile:voiceProfile)}
+        }
+        .onChange(of:autoRead){_,enabled in
+            if enabled && voiceReady && !quietNow && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
+            else if !enabled && model.busy.isEmpty{model.releaseWarmVoice()}
+        }
+        .onChange(of:voice){_,_ in
+            model.releaseWarmVoice()
+            if autoRead && !quietNow && voiceReady && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
+        }
+        .onChange(of:voiceData){_,_ in
+            if voice=="custom"{model.releaseWarmVoice();if autoRead && !quietNow && voiceReady && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}}
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in themeRefresh += 1;installed=VoiceSetup.isInstalled }
         .task(id: appearance + ":" + timeZone + ":" + String(quietWhenNight) + ":" + String(themeRefresh)) {
             while !Task.isCancelled {
@@ -665,7 +811,10 @@ private struct StudioView: View {
         }
         .sheet(item: $settingsRoute) { route in
             SettingsCard(base: base, modelID: apiModel, custom: custom, prompt: prompt, version: voice, voiceProfile: voiceProfile,
-                         background: background, appearance:appearance, timeZone:timeZone, outputVolume:Double(model.outputVolume),initialSection:route.id,userMemory:model.userMemory,conversations:model.conversations,apiProfiles:savedAPIProfiles,work:work,interfaceLanguage:$interfaceLanguage,onDefaultCredentialChanged:{
+                         background: background, appearance:appearance, timeZone:timeZone, tone:StudioTonePreference.load(toneData),onTonePreview:{value in withAnimation(reduceMotion ? nil:.timingCurve(0.22,0.82,0.24,1,duration:0.18)){previewTone=value}},onToneSave:{if let data=try? JSONEncoder().encode($0){toneData=data};previewTone=nil}, outputVolume:Double(model.outputVolume),initialSection:route.id,userMemory:model.userMemory,conversations:model.conversations,apiProfiles:savedAPIProfiles,work:work,interfaceLanguage:$interfaceLanguage,personalProfileData:$personalProfileData,voiceSearchConnection:{
+                            let cfg=try savedAPIProfiles.resolve(selection:chatProfileSelection,fallback:defaultAPISettings,modelOverride:chatModelOverride,effort:chatEffort)
+                            return (cfg,try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:cfg.baseURL))
+                         },onDefaultCredentialChanged:{
                             if chatProfileSelection.isEmpty{chatEffort="auto"}
                             if workProfileSelection.isEmpty{workEffort="auto"}
                          }) { b,m,c,p,v,profile,bg,app,tz,volume in
@@ -770,18 +919,26 @@ private struct StudioView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 9) {
                             ForEach(model.history) { msg in bubble(msg) }
                             if let pending = model.pending { bubble(pending) }
+                            if model.waitingForReply { MessageWaitingLine(text:model.busy,shortcut:shortcuts.keyboard(.stop),onCancel:{model.cancel()}).padding(.leading,45).padding(.top,4) }
                             Color.clear.frame(height: 1).id("bottom")
                         }.frame(maxWidth: 780).padding(.horizontal, 27).padding(.vertical, 20).frame(maxWidth: .infinity)
                     }.onChange(of: model.history.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
                      .onChange(of: model.pending?.id) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+                     .onChange(of:model.waitingForReply){_,_ in proxy.scrollTo("bottom",anchor:.bottom)}
                      .onChange(of: model.conversationID) { _, _ in proxy.scrollTo("bottom",anchor:.bottom) }
                      .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
             VStack(spacing: 10) {
+                if !model.waitingForReply {HStack(spacing:10) { transportStatus
+                    if !model.busy.isEmpty && !model.playing {MessageRailButton(icon:"stop.fill",label:"停止",shortcut:shortcuts.keyboard(.stop)){model.cancel()}}
+                    Spacer(minLength:0) }.padding(.horizontal,8)}
+                if let ref=model.replyDraft,!model.waitingForReply {
+                    MessageReplyComposer(reference:ref,onCancel:{model.setReply(nil)}).padding(.horizontal,8)
+                }
                 HStack(alignment: .bottom, spacing: 12) {
                     TextField("给伙伴发消息…", text: $model.chatDraft, axis: .vertical)
                         .lineLimit(1...5).textFieldStyle(.plain).font(.body)
@@ -799,22 +956,20 @@ private struct StudioView: View {
                         Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold))
                         .frame(width: 24, height: 24)
                     }.modifier(StudioActionStyle(prominent: true)).buttonBorderShape(.circle)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(locked || (clean(model.chatDraft).isEmpty && model.chatAttachments.isEmpty)).accessibilityLabel("发送").studioTip("发送消息 · ⌘↩")
+                        .keyboardShortcut(shortcuts.keyboard(.send))
+                        .disabled(locked || (clean(model.chatDraft).isEmpty && model.chatAttachments.isEmpty)).accessibilityLabel("发送").studioTip(shortcuts.hint("发送消息",.send))
                 }.padding(.horizontal, 15).padding(.vertical, 10).modifier(StudioFloatingSurface()).attachmentDropTarget(attachments:$model.chatAttachments,disabled:locked).id(model.conversationID)
                 HStack {
                     AttachmentControls(attachments:$model.chatAttachments,disabled:locked,destination:(try? ChatAPI.endpoint(chatSettings.baseURL).host) ?? "当前 API")
                         .id(model.conversationID)
                     ModelControlView(base:base,defaultModel:apiModel,modelOverride:$chatModelOverride,effort:$chatEffort,profiles:savedAPIProfiles,profileSelection:$chatProfileSelection).disabled(locked)
-                    ContextPreviewButton(snapshot:model.contextPreview(settings:chatSettings,persona:effectivePrompt))
+                    ContextPreviewButton(snapshot:model.contextPreview(settings:chatSettings,persona:companionPrompt))
                     Button{showSettings(4)}label:{Image(systemName:"brain.head.profile").foregroundStyle(.secondary)}
                         .buttonStyle(.plain).accessibilityLabel("管理记忆")
                         .studioTip("长期记忆管理；每 7 轮自动压缩本会话")
-                    ConversationQuickTemplates(mode:.chat,onInsert:{ value in model.chatDraft += (model.chatDraft.isEmpty ? "" : "\n")+value },disabled:locked)
                     Spacer(minLength:0)
                     chatReadToggle
                 }.padding(.horizontal,8)
-                transport
             }.frame(maxWidth: 790).padding(.horizontal, 26).padding(.bottom, 16).frame(maxWidth: .infinity)
         }
     }
@@ -822,15 +977,15 @@ private struct StudioView: View {
         // Four standard buttons, rather than native Menu controls, allow macOS
         // to combine them into one title-bar capsule exactly like WorkMode.
         Button { model.newConversation();query="" } label:{Image(systemName:"square.and.pencil")}
-            .keyboardShortcut("n",modifiers:.command).disabled(locked || !model.archiveAvailable)
-            .accessibilityLabel("新对话").help("新建或恢复未发送草稿 · ⌘N")
+            .keyboardShortcut(shortcuts.keyboard(.newConversation)).disabled(locked || !model.archiveAvailable)
+            .accessibilityLabel("新对话").help(shortcuts.hint("新建或恢复未发送草稿",.newConversation))
         Button {chatAppearanceOpen=false;chatActionsOpen.toggle()} label:{Image(systemName:"ellipsis.circle")}
-            .accessibilityLabel("对话操作").help("对话操作")
+            .keyboardShortcut(shortcuts.keyboard(.chatActions)).accessibilityLabel("对话操作").help(shortcuts.hint("对话操作",.chatActions))
             .popover(isPresented:$chatActionsOpen,arrowEdge:.top){chatActionsPanel}
         Button {chatActionsOpen=false;chatAppearanceOpen.toggle()} label:{Image(systemName:"circle.lefthalf.filled")}
-            .accessibilityLabel("切换外观").help("切换外观")
+            .keyboardShortcut(shortcuts.keyboard(.appearance)).accessibilityLabel("切换外观").help(shortcuts.hint("切换外观",.appearance))
             .popover(isPresented:$chatAppearanceOpen,arrowEdge:.top){chatAppearancePanel}
-        Button {showSettings()} label:{Image(systemName:"gearshape")}.disabled(locked).accessibilityLabel("设置").help("打开设置 · ⌘,")
+        Button {showSettings()} label:{Image(systemName:"gearshape")}.disabled(locked).keyboardShortcut(shortcuts.keyboard(.settings)).accessibilityLabel("设置").help(shortcuts.hint("打开设置",.settings))
     }
     private func toolbarPanelRow(_ name:String,icon:String,action:@escaping()->Void)->some View {
         Button(action:action){
@@ -890,34 +1045,45 @@ private struct StudioView: View {
             .studioTip("将建议填入输入框")
     }
     private func bubble(_ msg: ChatMessage) -> some View {
-        let mine = msg.role == "user"
-        return HStack(alignment: .top, spacing: 11) {
-            if mine { Spacer(minLength: 64) } else { VirtualChatMark(size: 34) }
-            VStack(alignment: mine ? .trailing : .leading, spacing: 7) {
-                Text(mine ? "你" : "VirtualChat 伙伴 · AI").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                if !msg.attachments.isEmpty { MessageAttachmentsBadge(attachments:msg.attachments) }
-                if !msg.content.isEmpty { Text(verbatim: msg.content)
-                    .font(.body).lineSpacing(4).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 15).padding(.vertical, 12)
-                    .background(mine ? accent.opacity(scheme == .dark ? 0.22 : 0.13) : Color(nsColor: .controlBackgroundColor),
-                                in: RoundedRectangle(cornerRadius: 18, style: .continuous)) }
-                HStack(spacing:12) {
-                    Button { model.copy(msg.content) } label:{ Image(systemName:"doc.on.doc").font(.callout).frame(width:24,height:22) }.buttonStyle(StudioQuietButtonStyle()).accessibilityLabel("复制").studioTip("复制文字")
-                    if !mine && voiceReady {
-                        Button { model.speak(msg.content,version:voice,profile:voiceProfile,for:msg.id) } label:{ Image(systemName:"speaker.wave.2").font(.callout).frame(width:24,height:22) }
-                            .buttonStyle(StudioQuietButtonStyle()).disabled(locked).accessibilityLabel("朗读").studioTip("朗读这条回复")
+        let mine=msg.role=="user"
+        let isPending=msg.id==model.pending?.id
+        let read=mine && (isPending ? model.pendingAccepted:(model.history.firstIndex(where:{$0.id==msg.id}).map {i in i+1<model.history.count && model.history[i+1].role=="assistant"} ?? false))
+        return HStack(alignment:.top,spacing:11) {
+            if mine {Spacer(minLength:64)} else {VirtualChatMark(size:34)}
+            MessageHoverGroup(mine:mine,receipt:read) {
+                VStack(alignment:mine ? .trailing:.leading,spacing:5) {
+                    Text(mine ? "你":"VirtualChat 伙伴 · AI").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    if !msg.attachments.isEmpty {MessageAttachmentsBadge(attachments:msg.attachments)}
+                    if !msg.content.isEmpty || msg.replyTo != nil {
+                        VStack(alignment:.leading,spacing:7){
+                            if let q=msg.replyTo {MessageReplyQuote(reference:q)}
+                            if !msg.content.isEmpty {Text(verbatim:msg.content).font(.body).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)}
+                        }.padding(.horizontal,15).padding(.vertical,12)
+                            .background(mine ? accent.opacity(scheme == .dark ? 0.22:0.13):activeTone.surface(scheme,.bubble),in:RoundedRectangle(cornerRadius:18,style:.continuous))
                     }
-                    if !mine && msg.id == model.history.last?.id {
-                        Button {
-                            sendSelectedChat(regenerate:true)
-                        } label:{ Image(systemName:"arrow.clockwise").font(.callout).frame(width:24,height:22) }
-                            .buttonStyle(StudioQuietButtonStyle()).disabled(locked).accessibilityLabel("重新生成").studioTip("重新生成回复，可能使用 API 额度")
-                    }
-                }.foregroundStyle(.secondary)
-
+                }
+            } actions:{
+                MessageRailButton(icon:"arrowshape.turn.up.left",label:"回复这条消息",disabled:locked || isPending){model.setReply(msg);composerFocused=true}
+                MessageRailButton(icon:"doc.on.doc",label:"复制",disabled:msg.content.isEmpty){model.copy(msg.content)}
+                if !mine {
+                    let hasClip=model.audioForMessage(msg.id) != nil
+                    if voiceReady {MessageRailButton(icon:"speaker.wave.2",label:"朗读",disabled:locked || msg.content.isEmpty){model.speak(msg.content,version:voice,profile:voiceProfile,for:msg.id)}}
+                    MessageRailButton(icon:"arrow.counterclockwise",label:"重播",disabled:locked || !hasClip){model.replayMessage(msg.id)}
+                    MessageRailButton(icon:"square.and.arrow.up",label:"导出 WAV",disabled:locked || !hasClip){model.exportMessage(msg.id)}
+                    MessageRateMenu(rate:model.rateForMessage(msg.id),disabled:locked,onChange:{model.setMessageRate($0,for:msg.id)})
+                    if (model.playing || model.paused) && model.playingMessageID==msg.id {MessageRailButton(icon:"stop.fill",label:"停止",shortcut:shortcuts.keyboard(.stop)){model.cancel()}}
+                }
+                if !mine && msg.id==model.history.last?.id {MessageRailButton(icon:"arrow.clockwise",label:"重新生成",disabled:locked){sendSelectedChat(regenerate:true)}}
+            }.contextMenu {
+                Button("回复这条消息"){model.setReply(msg);composerFocused=true}.disabled(locked || isPending)
+                Button("复制"){model.copy(msg.content)}.disabled(msg.content.isEmpty)
+                if !mine {
+                    Button("重播"){model.replayMessage(msg.id)}.disabled(locked || model.audioForMessage(msg.id)==nil)
+                    Button("导出 WAV"){model.exportMessage(msg.id)}.disabled(locked || model.audioForMessage(msg.id)==nil)
+                    Menu("倍速"){ForEach(MessageAudioIndex.rates,id:\.self){rate in Button(String(format:"%g×",rate)){model.setMessageRate(rate,for:msg.id)}}}.disabled(locked)
+                }
             }
-            if !mine { Spacer(minLength: 64) }
+            if !mine {Spacer(minLength:64)}
         }.id(msg.id)
     }
     private var speech: some View {
@@ -956,7 +1122,7 @@ private struct StudioView: View {
                         } else if voiceReady {
                             Button { model.speak(model.speechDraft, version: voice, profile: voiceProfile, playAfter:speakAfterGenerate && !quietNow) } label: {
                                 Label(speakAfterGenerate && !quietNow ? "生成并播放" : "生成语音", systemImage: "waveform")
-                            }.modifier(StudioActionStyle(prominent: true)).keyboardShortcut(.return, modifiers: .command)
+                            }.modifier(StudioActionStyle(prominent: true)).keyboardShortcut(shortcuts.keyboard(.send))
                                 .disabled(locked || clean(model.speechDraft).isEmpty || model.speechDraft.count>6000).studioTip("生成语音 · ⌘↩；长文自动分段合并为 WAV")
                         } else if supportsVoice {
                             Button { chooseInstall() } label: { Label(installing ? "正在安装…" : "安装本地声库", systemImage: "arrow.down.circle.fill") }
@@ -995,13 +1161,19 @@ private struct StudioView: View {
         guard seconds.isFinite,seconds>=0 else { return "0:00" }
         let n=Int(seconds); return String(format:"%d:%02d",n/60,n%60)
     }
-    private var transport: some View {
+    private var transportStatus:some View {
+        HStack(spacing:8) {
+            if locked || installing { ProgressView().controlSize(.small) }
+            else { Image(systemName: model.playing ? "waveform" : "checkmark.circle").font(.callout).foregroundStyle(accent) }
+            Text(locked ? model.busy : (installing ? "正在安装本地声库…" : (model.status.isEmpty ? "已就绪" : model.status)))
+                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(3)
+        }
+    }
+    private var transport:some View { transportContent(showStatus:true) }
+    private func transportContent(showStatus:Bool)->some View {
         VStack(spacing:8) {
             HStack(spacing:10) {
-                if locked || installing { ProgressView().controlSize(.small) }
-                else { Image(systemName: model.playing ? "waveform" : "checkmark.circle").font(.callout).foregroundStyle(accent) }
-                Text(locked ? model.busy : (installing ? "正在安装本地声库…" : (model.status.isEmpty ? "已就绪" : model.status)))
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(3)
+                if showStatus {transportStatus}
                 Spacer(minLength:10)
                 if locked || model.playing || model.paused {
                     Button { model.cancel() } label:{ Label("停止",systemImage:"stop.fill") }.buttonStyle(.bordered).buttonBorderShape(.capsule).studioTip("停止生成或播放")
@@ -1045,24 +1217,33 @@ private struct SettingsCard: View {
     @State private var version: String
     @State private var voiceProfile: CustomVoiceProfile
     @State private var background: BackgroundPref
+    @State private var toneDraft:StudioTonePreference
+    @Environment(\.colorScheme) private var toneScheme
+    let onTonePreview:(StudioTonePreference?)->Void
+    let onToneSave:(StudioTonePreference)->Void
     @State private var appearance: String
     @State private var timeZone: String
     @State private var key: String
     @State private var err = ""
     @State private var reset = false
     @State private var section = 0
+    @State private var personalProfile:PersonalProfile
+    @Binding private var personalProfileData:Data
     private let originalBase: String
     @State private var originalKey: String
     @State private var migrationConfirm=false
     @State private var migrationStatus=""
     private let originalVersion: String
     private let originalVoiceProfile: CustomVoiceProfile
+    let voiceSearchConnection:()throws->(APISettings,String)
     let onDefaultCredentialChanged:()->Void
     let onSave: (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double)->Void
     init(base: String, modelID: String, custom: Bool, prompt: String, version: String, voiceProfile: CustomVoiceProfile,
-         background: BackgroundPref, appearance: String, timeZone: String, outputVolume:Double,initialSection: Int,userMemory:LongMemoryController,conversations:[SavedConversation],apiProfiles:SavedAPIProfiles,work:WorkModeModel,interfaceLanguage:Binding<String>,onDefaultCredentialChanged:@escaping()->Void,
+         background: BackgroundPref, appearance: String, timeZone: String,tone:StudioTonePreference,onTonePreview:@escaping(StudioTonePreference?)->Void,onToneSave:@escaping(StudioTonePreference)->Void, outputVolume:Double,initialSection: Int,userMemory:LongMemoryController,conversations:[SavedConversation],apiProfiles:SavedAPIProfiles,work:WorkModeModel,interfaceLanguage:Binding<String>,personalProfileData:Binding<Data>,voiceSearchConnection:@escaping ()throws->(APISettings,String),onDefaultCredentialChanged:@escaping()->Void,
          onSave: @escaping (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double)->Void) {
-        self._userMemory=ObservedObject(wrappedValue:userMemory);self._apiProfiles=ObservedObject(wrappedValue:apiProfiles);self._work=ObservedObject(wrappedValue:work);self._interfaceLanguage=interfaceLanguage;self.conversations=conversations
+        self.voiceSearchConnection=voiceSearchConnection
+        self._toneDraft=State(initialValue:tone); self.onTonePreview=onTonePreview; self.onToneSave=onToneSave
+        self._userMemory=ObservedObject(wrappedValue:userMemory);self._apiProfiles=ObservedObject(wrappedValue:apiProfiles);self._work=ObservedObject(wrappedValue:work);self._interfaceLanguage=interfaceLanguage;self._personalProfileData=personalProfileData;self._personalProfile=State(initialValue:PersonalProfile.from(personalProfileData.wrappedValue));self.conversations=conversations
         self._base = State(initialValue: base); self._modelID = State(initialValue: modelID)
         self._custom = State(initialValue: custom); self._prompt = State(initialValue: prompt)
         self._version = State(initialValue: version)
@@ -1082,17 +1263,30 @@ private struct SettingsCard: View {
                 }
                 Spacer()
             }.padding(.horizontal, 24).padding(.vertical, 18)
-            Picker("设置分类", selection: $section) {
-                Label("连接", systemImage: "link").tag(0)
-                Label("人设", systemImage: "person.crop.circle").tag(1)
-                Label("声音", systemImage: "waveform").tag(2)
-                Label("外观", systemImage: "paintbrush").tag(3)
-                Label("记忆", systemImage: "brain.head.profile").tag(4)
-                Label("通用",systemImage:"switch.2").tag(5)
-                Label("通知",systemImage:"bell").tag(6)
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.small).frame(maxWidth: 660).padding(.horizontal,16).padding(.bottom, 16)
             Divider()
-            Form {
+            HStack(alignment:.top,spacing:0){
+                ScrollView {
+                VStack(alignment:.leading,spacing:5){
+                    ForEach(Array([(0,"连接","link"),(1,"人设","person.crop.circle"),(2,"声音","waveform"),(3,"外观","paintbrush"),(11,"界面色调","paintpalette"),(4,"记忆","brain.head.profile"),(7,"个人资料","person.text.rectangle"),(5,"通用","switch.2"),(8,"快捷键","keyboard"),(9,"Git","arrow.triangle.branch"),(10,"代码审查","checkmark.shield"),(6,"通知","bell")]),id:\.0){item in
+                        Button {section=item.0} label:{
+                            HStack(spacing:9){
+                                Image(systemName:item.2).font(.system(size:15,weight:.medium)).frame(width:20)
+                                Text(LocalizedStringKey(item.1)).font(.callout.weight(section==item.0 ? .semibold:.regular))
+                                Spacer(minLength:0)
+                            }.padding(.horizontal,11).padding(.leading,item.0==7 ? 9:0).padding(.vertical,9)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                .foregroundStyle(section==item.0 ? (toneDraft.isCustom ? toneDraft.accent(toneScheme):Color(nsColor:.controlAccentColor)):Color.primary)
+                                .background(section==item.0 ? (toneDraft.isCustom ? toneDraft.accent(toneScheme):Color(nsColor:.controlAccentColor)).opacity(0.13):Color.clear,in:RoundedRectangle(cornerRadius:10))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(item.1)))
+                            .accessibilityAddTraits(section==item.0 ? .isSelected:[])
+                    }
+                    Spacer(minLength:0)
+                }.padding(11)
+                }.frame(width:155).frame(maxHeight:.infinity,alignment:.topLeading)
+                    .background(toneDraft.isCustom ? toneDraft.surface(toneScheme,.sidebar):Color(nsColor:.windowBackgroundColor).opacity(0.7))
+                Divider()
+                Form {
                 if section == 0 {
                     Section("AI 服务") {
                         TextField("Base URL", text: Binding(get:{base},set:{new in if APIExtras.credentialDestinationChanged(from:base,to:new) { key=""; modelID="" }; base=new}), prompt: Text("https://api.openai.com/v1"))
@@ -1135,9 +1329,11 @@ private struct SettingsCard: View {
                         }
                         Label("声库在设备端推理。未安装时可先使用文字陪聊。离线包约 2.54 GB，建议预留 8 GB 空间。", systemImage: "externaldrive").font(.callout).foregroundStyle(.secondary)
                     }
-                    if version == "custom" { CustomVoiceSettings(profile:$voiceProfile) }
+                    if version == "custom" { CustomVoiceSettings(profile:$voiceProfile);VoiceDiscoverySettingsView(profile:$voiceProfile,connection:voiceSearchConnection) }
                 } else if section == 4 {
                     UserMemorySettings(memory:userMemory,conversations:conversations)
+                } else if section == 7 {
+                    PersonalProfileSettings(profile:$personalProfile)
                 } else if section == 5 {
                     Section("界面语言") {
                         Picker("显示语言",selection:$interfaceLanguage){
@@ -1149,6 +1345,18 @@ private struct SettingsCard: View {
                     }
                     DefaultWorkspaceSettingsView(settings:work.defaultWorkspaceSettings,onChange:{work.refreshDefaultWorkspace()})
                         .disabled(work.running)
+                    DefaultAgentPermissionSettingsView(model:work)
+                    DefaultFileOpenerSettingsView()
+                    IdleSleepPreventionSettingsView()
+                    WorkPluginSettingsToggle(store:work.plugins,locked:work.running)
+                } else if section == 8 {
+                    StudioShortcutSettingsView()
+                } else if section == 11 {
+                    StudioToneSettingsView(preference:$toneDraft,background:background)
+                } else if section == 9 {
+                    GitSettingsView().disabled(work.running)
+                } else if section == 10 {
+                    CodeReviewSettingsView().disabled(work.running)
                 } else if section == 6 {
                     StudioNotificationSettings()
                 } else {
@@ -1167,14 +1375,20 @@ private struct SettingsCard: View {
                     MarkSettingsView(selection:$markStyle,customMark:$customMark,base:base,modelID:modelID,apiKey:key)
                     BackgroundSettingsView(background:$background)
                 }
-            }.formStyle(.grouped)
+                }.formStyle(.grouped).frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
             Divider()
             HStack {
                 Text(err).font(.caption).foregroundStyle(.red).lineLimit(3)
                 Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).help("关闭设置，不保存 · Esc")
                 Button("保存") { save() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).help("保存设置 · ↩")
             }.padding(18)
-        }.buttonBorderShape(.capsule).frame(width: 720, height: 610)
+        }.background(toneDraft.surface(toneScheme,.settings))
+        .environment(\.studioTone,toneDraft).tint(toneDraft.isCustom ? toneDraft.accent(toneScheme):Color(nsColor:.controlAccentColor)).accentColor(toneDraft.isCustom ? toneDraft.accent(toneScheme):nil)
+        .onChange(of:toneDraft){_,value in onTonePreview(value)}
+        .onChange(of:background){old,value in if toneDraft.autoMatch && (old.selection != value.selection || old.customPath != value.customPath){toneDraft.match(value)}}
+        .onDisappear{onTonePreview(nil)}
+        .buttonBorderShape(.capsule).frame(width: 780, height: 610)
 .alert("覆盖自定义草稿？", isPresented: $reset) {
              Button("取消", role: .cancel) {}; Button("覆盖") { prompt = Persona.text }
          } message: { Text("保存设置后生效。") }
@@ -1213,7 +1427,8 @@ private struct SettingsCard: View {
                 onDefaultCredentialChanged()
             }
             MarkPreference.save(markStyle)
-            onSave(b,clean(modelID),custom,prompt,version,voiceProfile,background,appearance,timeZone,outputVolume); dismiss()
+            if let data=try? JSONEncoder().encode(personalProfile.normalized){personalProfileData=data}
+            onToneSave(toneDraft);onSave(b,clean(modelID),custom,prompt,version,voiceProfile,background,appearance,timeZone,outputVolume); dismiss()
         } catch { err = "保存密钥失败：" + error.localizedDescription }
     }
 }

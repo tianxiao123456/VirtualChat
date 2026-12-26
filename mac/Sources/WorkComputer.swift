@@ -3,7 +3,7 @@ import ApplicationServices
 import Combine
 import Foundation
 
-/// A foreground-capable native application chosen by the person, not by the model.
+/// A foreground-capable native application, requiring explicit person approval.
 /// launchedAt distinguishes a restarted process (including PID reuse).
 struct WorkAppTarget: Identifiable, Hashable, Sendable {
     let id: Int32
@@ -28,11 +28,12 @@ fileprivate enum WorkAXCommand: Equatable, Sendable {
 }
 
 enum WorkComputerError: LocalizedError {
-    case permission, unsupportedApplication, selectionChanged, snapshotUnavailable, stale, forbidden, changed, invalidText, axFailure
+    case permission, unsupportedApplication, targetUnavailable, selectionChanged, snapshotUnavailable, stale, forbidden, changed, invalidText, axFailure
     var errorDescription: String? {
         switch self {
         case .permission: return "未获得 macOS 辅助功能授权。请由本人在系统设置中允许此应用，再刷新授权状态。"
         case .unsupportedApplication: return "首版仅支持列表中的本地原生应用；浏览器、终端、系统设置及敏感应用不开放。"
+        case .targetUnavailable: return "所请求的白名单应用未运行或存在多个实例；请打开唯一目标窗口后重新请求。"
         case .selectionChanged: return "当前应用未选择、已退出、重新启动或窗口已切换。请重新选择并读取快照。"
         case .snapshotUnavailable: return "当前应用没有可读取的普通窗口。请打开一个窗口后重新读取。"
         case .stale: return "快照或审批已失效；请重新读取当前窗口并再次请求。"
@@ -161,6 +162,15 @@ enum WorkComputerPolicy {
             self.selected = nil
             invalidate()
         }
+    }
+    /// Resolve a model request to an exact running identity; never select,
+    /// capture, launch or request permission until the human approves it.
+    func resolveTarget(bundleID:String)throws->WorkAppTarget {
+        guard WorkComputerPolicy.supportedBundleIDs.contains(bundleID) else {throw WorkComputerError.unsupportedApplication}
+        refreshApplications()
+        let matches=applications.filter{$0.bundleID==bundleID}
+        guard matches.count==1,let target=matches.first else{throw WorkComputerError.targetUnavailable}
+        return target
     }
     func select(_ target: WorkAppTarget?) throws {
         refreshApplications()

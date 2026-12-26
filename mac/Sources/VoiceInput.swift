@@ -94,6 +94,7 @@ struct VoiceInputButton: View {
     let disabled: Bool
     let onText: (String) -> Void
     @StateObject private var input = LocalDictation()
+    @AppStorage(StudioShortcutPreferences.key) private var shortcutData=Data()
     var body: some View {
         Button {
             if input.phase == 0 { input.start(onText) } else if input.phase == 2 { input.finish() } else { input.cancel() }
@@ -101,8 +102,8 @@ struct VoiceInputButton: View {
             Image(systemName: input.phase == 0 ? "mic" : "stop.circle.fill")
                 .foregroundStyle(input.phase == 2 ? Color.red : Color.secondary)
         }
-        .buttonStyle(.borderless).disabled(disabled)
-        .help(input.phase == 0 ? "本地语音输入，不自动发送" : input.phase == 2 ? "停止听写" : "取消听写")
+        .buttonStyle(.borderless).disabled(disabled).keyboardShortcut(StudioShortcutPreferences.load(shortcutData).keyboard(.dictation))
+        .help(StudioShortcutPreferences.load(shortcutData).hint(input.phase == 0 ? "本地语音输入，不自动发送" : input.phase == 2 ? "停止听写" : "取消听写",.dictation))
         .accessibilityLabel(input.phase == 0 ? "语音输入" : input.phase == 2 ? "停止听写" : "取消听写")
         .onDisappear { input.cancel() }
         .onChange(of: disabled) { _, v in if v { input.cancel() } }

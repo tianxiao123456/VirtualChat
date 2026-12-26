@@ -7,7 +7,8 @@ final class FakeSecrets: WorkPluginSecrets {
 @main struct Smoke {
     @MainActor static func main() async throws {
         let vault = FakeSecrets(), url = URL(fileURLWithPath:CommandLine.arguments[2]), addr = CommandLine.arguments[1]
-        let s = WorkPluginStore(directory:url,vault:vault)
+        let defaults=UserDefaults(suiteName:"VirtualChatPluginTest-"+UUID().uuidString)!
+        let s = WorkPluginStore(directory:url,vault:vault,preferences:defaults)
         try s.put(id:nil,name:"Fixture",category:"自定义",endpoint:addr,token:"fixture-only")
         let id = s.configs[0].id, file = url.appendingPathComponent("plugins.json")
         precondition(!s.configs[0].enabled && s.catalogForModel()=="[]")
@@ -20,6 +21,18 @@ final class FakeSecrets: WorkPluginSecrets {
         do {_ = try await s.execute(p);fatalError("proposal reused")} catch {}
         do {_ = try s.prepare(pluginID:id.uuidString,tool:"second",argumentsJSON:"{}");fatalError("unexpected approval")} catch {}
         let pending = try s.prepare(pluginID:id.uuidString,tool:"first",argumentsJSON:"{}")
+        s.setFeatureEnabled(false);precondition(s.catalogForModel()=="[]")
+        do{_=try await s.execute(pending);fatalError("disabled proposal accepted")}catch{}
+        do{_=try s.prepare(pluginID:id.uuidString,tool:"first",argumentsJSON:"{}");fatalError("disabled plugin prepared")}catch{}
+        s.setFeatureEnabled(true);precondition(s.catalogForModel().contains("first"))
+        precondition(WorkPluginPreset.all.count==15)
+        let gh=WorkPluginPreset.lookup("github")!
+        let ghID=try s.addPreset(gh);precondition(s.lookup(ghID)?.enabled==false)
+        let duplicate=try s.addPreset(gh);precondition(duplicate==ghID)
+        try s.remove(ghID)
+        let outlook=WorkPluginPreset.lookup("outlook")!
+        let configured=try outlook.resolve("00000000-0000-4000-8000-000000000001")
+        precondition(outlook.matches(configured.endpoint))
         let persisted = WorkPluginStore(directory:url,vault:vault); precondition(persisted.lookup(id)?.enabled == true)
         let raw = try String(contentsOf:file,encoding:.utf8); precondition(!raw.contains("fixture-only"))
         let fm = FileManager.default

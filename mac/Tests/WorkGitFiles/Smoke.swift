@@ -1,0 +1,31 @@
+import Foundation
+@main struct Smoke {
+    @MainActor static func main() async throws {
+        let root=URL(fileURLWithPath:CommandLine.arguments[1]).standardizedFileURL.resolvingSymlinksInPath()
+        let all=ConversationFileReference.parse("See `src/test.swift:42` and [code](src/test.swift#L4). https://example.com nope `../secret.txt` and `/etc/passwd.txt`",root:root)
+        precondition(all.contains(.init(path:"src/test.swift",line:42)) && all.contains(.init(path:"src/test.swift",line:4)))
+        precondition(!all.contains{$0.path.contains("secret") || $0.path.contains("passwd")})
+        precondition(ConversationFileReference.reference(root.path+"/file.txt:3",root:root)?.line==3)
+        precondition(ConversationFileReference.reference("https://example.com/file.txt",root:root)==nil)
+        precondition(ConversationFileReference.reference(".git/config.txt",root:root)==nil)
+        precondition(WorkGitPreferences.validRef("feature/test") && !WorkGitPreferences.validRef("--output=/tmp/file") && !WorkGitPreferences.validRef("a..b"))
+        let status=try await WorkGitRunner(root:root,scope:"status",ref:nil).execute()
+        print(status)
+        precondition(status.contains("退出码 0") && status.contains("file.txt"))
+        let diff=try await WorkGitRunner(root:root,scope:"working",ref:nil).execute()
+        print(diff)
+        precondition(diff.contains("退出码 0") && diff.contains("+after"))
+        let base=try await WorkGitRunner(root:root,scope:"base",ref:"main").execute()
+        precondition(base.contains("退出码 0"))
+        let skillPath=root.appendingPathComponent("SKILL.md")
+        try Data("---\nname: fixture\ndescription: local test\n---\nPRIVATE_SKILL_BODY".utf8).write(to:skillPath)
+        let store=WorkSkillStore(directory:root.appendingPathComponent("skill-config"))
+        try store.add(from:skillPath)
+        precondition(store.catalogForModel()=="[]")
+        let skill=store.entries[0];try store.enable(skill.id,true)
+        precondition(store.catalogForModel().contains("fixture") && !store.catalogForModel().contains("PRIVATE_SKILL_BODY"))
+        precondition(store.enabled(skill.id.uuidString)?.document.contains("PRIVATE_SKILL_BODY")==true)
+        try store.enable(skill.id,false);precondition(store.enabled(skill.id.uuidString)==nil)
+        print("PASS: conversation link parsing, traversal rejection, isolated Git status/diff, skill enablement, catalog isolation")
+    }
+}

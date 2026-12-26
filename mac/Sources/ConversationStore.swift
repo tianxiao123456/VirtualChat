@@ -318,7 +318,9 @@ final class ConversationStore {
             case "assistant": role = "VirtualChat 伙伴 AI"
             default: role = "其他消息"
             }
-            parts += ["## " + role, message.content]
+            parts.append("## " + role)
+            if let quote=message.replyTo {parts.append(quote.markdown)}
+            parts.append(message.content)
             if !message.attachments.isEmpty { parts.append("附件："+message.attachments.map(\.displayName).joined(separator:"、")) }
         }
         return parts.joined(separator: "\n\n") + "\n"

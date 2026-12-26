@@ -5,6 +5,11 @@ import Foundation
         func expect(_ title:String,_ condition:Bool){
             precondition(condition,title);print("PASS "+title)
         }
+        expect("empty ring",ContextRingScale.fraction(tokens:0,reference:32_768)==0)
+        expect("half ring",ContextRingScale.fraction(tokens:16_384,reference:32_768)==0.5)
+        expect("full ring clamps",ContextRingScale.fraction(tokens:100_000,reference:32_768)==1)
+        expect("negative token count clamps",ContextRingScale.fraction(tokens:-1,reference:32_768)==0)
+        expect("invalid scale uses safe default",ContextRingScale.normalized(0)==32_768 && ContextRingScale.fraction(tokens:16_384,reference:0)==0.5)
         let english=ContextTextMeasure("12345678")
         expect("eight ASCII characters and bytes, estimated two tokens",english.characters==8 && english.utf8Bytes==8 && english.estimatedTokens==2)
         let chinese=ContextTextMeasure("你好世界")

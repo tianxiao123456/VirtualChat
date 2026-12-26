@@ -58,6 +58,13 @@ private func node(_ id:String,role:String="AXButton",subrole:String="",title:Str
         let tool = WorkComputer(backend:backend,clock:{now})
         check(backend.requests == 0,"initialization never requests permission")
         check(Set(tool.applications) == Set([editor,calc]),"application allowlist excludes browser/terminal/self")
+        let resolved=try tool.resolveTarget(bundleID:"com.apple.calculator")
+        check(resolved==calc && tool.selected==nil && backend.captured==0,"model target resolution never selects or captures")
+        expectError("model cannot target browser") { _ = try tool.resolveTarget(bundleID:"com.apple.Safari") }
+        expectError("supported but not running") { _ = try tool.resolveTarget(bundleID:"com.apple.Preview") }
+        backend.apps.append(WorkAppTarget(id:11115,name:"Second Calculator",bundleID:calc.bundleID,launchedAt:t))
+        expectError("ambiguous model target") { _ = try tool.resolveTarget(bundleID:calc.bundleID) }
+        backend.apps.removeLast()
         try tool.select(editor)
         expectError("snapshot without permission") { _ = try tool.snapshot() }
         check(backend.captured == 0,"permission denial blocks backend")

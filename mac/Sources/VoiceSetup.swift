@@ -22,6 +22,7 @@ enum VoiceSetup {
             && files.allSatisfy { fm.isReadableFile(atPath: root.appendingPathComponent($0).path) }
     }
     static func isReadyForVoice(_ voice:String,profile:CustomVoiceProfile?)->Bool{
+        if voice=="custom",let profile,profile.isRVC{return (try? CustomVoice.validate(profile)) != nil}
         let common=["GPT-SoVITS/GPT_SoVITS/TTS_infer_pack/TTS.py",
             "GPT-SoVITS/GPT_SoVITS/pretrained_models/chinese-roberta-wwm-ext-large/pytorch_model.bin",
             "GPT-SoVITS/GPT_SoVITS/pretrained_models/chinese-hubert-base/pytorch_model.bin",

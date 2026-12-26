@@ -28,6 +28,10 @@ import Foundation
         fatalError("timed out")
     }
     @MainActor static func main() async throws {
+        let longAnswer="这一句话用于测试分段播放，接下来继续验证语音通话的低延迟处理。"
+        let fragments=VoiceCallModel.lowLatencySegments(longAnswer)
+        precondition(fragments.count>1 && fragments[0].count<=16 && fragments.joined()==longAnswer)
+        precondition(VoiceCallModel.lowLatencySegments("你好。")==["你好。"])
         let listener=FakeListener(),player=FakePlayer()
         var renders=0
         var paths:[URL]=[]

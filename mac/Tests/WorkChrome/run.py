@@ -10,5 +10,5 @@ class Fixture(http.server.BaseHTTPRequestHandler):
 with tempfile.TemporaryDirectory() as tmp, http.server.HTTPServer(('127.0.0.1',0),Fixture) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     out=Path(tmp)/'verify'
-    subprocess.run(['swiftc',str(root/'Sources/WorkChrome.swift'),str(root/'Tests/WorkChrome/verify.swift'),'-o',str(out)],check=True)
+    subprocess.run(['swiftc',str(root/'Sources/WorkChrome.swift'),str(root/'Sources/VoiceDiscoveryRules.swift'),str(root/'Tests/WorkChrome/verify.swift'),'-o',str(out)],check=True)
     subprocess.run([out],env={**os.environ,'FIXTURE_ORIGIN':f'http://127.0.0.1:{server.server_port}'},timeout=80,check=True)

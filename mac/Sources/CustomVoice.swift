@@ -10,9 +10,14 @@ struct CustomVoiceProfile: Codable, Equatable {
     var referencePath: String = ""
     var transcript: String = ""
     var language: String = "zh"
+    var engine:String? = nil
+    var rvcPath:String? = nil
+    var sourceURL:String? = nil
+    var isRVC:Bool{engine=="rvc"}
 }
 
 enum CustomVoice {
+    private static var localRoot:URL{FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("VirtualChatVoice",isDirectory:true)}
     static let languages = ["zh", "en", "ja", "ko", "yue"]
     private static let lane = DispatchQueue(label: "local.virtualchat.custom-voice", qos: .userInitiated)
     private struct Failure: LocalizedError {
@@ -85,6 +90,13 @@ enum CustomVoice {
         guard !trim(profile.name).isEmpty, profile.name.count <= 100, !profile.name.contains("\0") else {
             throw Failure("请输入不超过100字的声库名称。")
         }
+        if profile.isRVC {
+            _=try file(profile.rvcPath ?? "",ext:"pth",label:"RVC 权重")
+            guard languages.contains(profile.language),FileManager.default.isExecutableFile(atPath:localRoot.appendingPathComponent("rvc-env/bin/python").path),
+                  FileManager.default.isReadableFile(atPath:localRoot.appendingPathComponent("RVC/infer/cli.py").path) else{throw Failure("RVC 本机推理环境尚未安装。")}
+            return
+        }
+        guard profile.engine==nil || profile.engine=="gpt" else{throw Failure("不支持该声库格式。")}
         _ = try file(profile.gptPath, ext: "ckpt", label: "GPT 权重")
         _ = try file(profile.sovitsPath, ext: "pth", label: "SoVITS 权重")
         let wav = try file(profile.referencePath, ext: "wav", label: "参考音频")
@@ -109,7 +121,7 @@ enum CustomVoice {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 lane.async {
-                    do { continuation.resume(returning: try render(prompt, profile, job,timeout:timeout)) }
+                    do { continuation.resume(returning: try (profile.isRVC ? renderRVC(prompt,profile,job,timeout:timeout):render(prompt, profile, job,timeout:timeout))) }
                     catch { continuation.resume(throwing: error) }
                 }
             }
@@ -192,4 +204,36 @@ enum CustomVoice {
         keep = true
         return out
     }
+    private static func renderRVC(_ text:String,_ profile:CustomVoiceProfile,_ job:Job,timeout:TimeInterval)throws->URL{
+        try job.check()
+        let fm=FileManager.default,root=localRoot
+        let weight=try file(profile.rvcPath ?? "",ext:"pth",label:"RVC 权重")
+        guard let bridge=Bundle.main.resourceURL?.appendingPathComponent("voice-discovery/rvc.py") else{throw Failure("缺少 RVC 转换组件。")}
+        let scratch=root.appendingPathComponent("temp/rvc-"+UUID().uuidString,isDirectory:true)
+        try fm.createDirectory(at:scratch,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let outdir=root.appendingPathComponent("outputs",isDirectory:true);try fm.createDirectory(at:outdir,withIntermediateDirectories:true)
+        let out=outdir.appendingPathComponent("rvc-custom-"+UUID().uuidString+".wav")
+        var keep=false
+        defer{job.clear();try? fm.removeItem(at:scratch);if !keep{try? fm.removeItem(at:out)}}
+        let input=scratch.appendingPathComponent("text.txt"),aiff=scratch.appendingPathComponent("base.aiff"),wav=scratch.appendingPathComponent("base.wav")
+        try Data(text.utf8).write(to:input,options:.withoutOverwriting)
+        let limit=timeout.isFinite ? min(300,max(5,timeout)):180
+        func run(_ exe:String,_ args:[String],_ duration:Double,environment:[String:String]?=nil)throws{
+            let p=Process();p.executableURL=URL(fileURLWithPath:exe);p.arguments=args;p.currentDirectoryURL=scratch
+            if let environment{p.environment=environment}
+            p.standardInput=FileHandle.nullDevice;p.standardOutput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice
+            try job.launch(p,timeout:duration);p.waitUntilExit();try job.check();job.clear()
+            guard p.terminationStatus==0 else{throw Failure("RVC 推理失败，请确认声库格式和本机推理环境。")}
+        }
+        try run("/usr/bin/say",["-f",input.path,"-o",aiff.path],min(45,limit))
+        try run("/usr/bin/afconvert",[aiff.path,wav.path,"-f","WAVE","-d","LEI16@32000"],min(20,limit))
+        try run(root.appendingPathComponent("rvc-env/bin/python").path,[bridge.path,root.path,weight.path,wav.path,out.path],limit,environment:[
+            "PATH":fm.homeDirectoryForCurrentUser.path+"/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin","HOME":fm.homeDirectoryForCurrentUser.path,"TMPDIR":scratch.path,
+            "OMP_NUM_THREADS":"1","MKL_NUM_THREADS":"1","OPENBLAS_NUM_THREADS":"1","NUMBA_CACHE_DIR":root.appendingPathComponent("cache/numba-rvc").path,
+            "PYTHONDONTWRITEBYTECODE":"1","HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"
+        ])
+        guard let audio=try? AVAudioFile(forReading:out),audio.length>3200,audio.fileFormat.sampleRate==32000,audio.fileFormat.channelCount==1 else{throw Failure("RVC 未生成有效的 32 kHz 单声道音频。")}
+        keep=true;return out
+    }
+
 }

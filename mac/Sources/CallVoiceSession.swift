@@ -48,7 +48,11 @@ final class CallVoiceSession: @unchecked Sendable {
         }
     }
     private let version:String
+    private let profile:CustomVoiceProfile?
+    private let fast:Bool
     private let helper:URL?
+    private let runtimeRoot:URL
+    private let isolatedRuntime:Bool
     private let lane=DispatchQueue(label:"local.virtualchat.call-warm-inference",qos:.userInitiated)
     private let lock=NSLock()
     private var closed=false
@@ -56,17 +60,30 @@ final class CallVoiceSession: @unchecked Sendable {
     private var worker:Worker?
     private var disabled=false
     private var fallback:Task<URL,Error>?
-    init(version:String,helper:URL?=nil){
-        self.version=version
-        self.helper=helper ?? Bundle.main.resourceURL?.appendingPathComponent("voice-setup/call_voice_worker.py")
+    @MainActor private var nativeWriter:LocalSystemSpeechWriter?
+    private func isClosed()->Bool{lock.lock();defer{lock.unlock()};return closed}
+    @MainActor private func nativeBase(_ text:String,lowLatency:Bool?=nil)async throws->URL{
+        guard !isClosed() else{throw CancellationError()}
+        if nativeWriter==nil{nativeWriter=LocalSystemSpeechWriter()}
+        return try await nativeWriter!.render(text:text,language:profile?.language ?? "zh",fast:lowLatency ?? fast)
+    }
+    init(version:String,helper:URL?=nil,profile:CustomVoiceProfile?=nil,fast:Bool=true,runtimeRoot:URL?=nil){
+        self.version=version;self.profile=profile;self.fast=fast
+        self.isolatedRuntime=runtimeRoot != nil
+        self.runtimeRoot=runtimeRoot ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("VirtualChatVoice",isDirectory:true)
+        let path=profile?.isRVC == true && version=="custom" ? "voice-discovery/rvc_worker.py":"voice-setup/call_voice_worker.py"
+        self.helper=helper ?? Bundle.main.resourceURL?.appendingPathComponent(path)
     }
     /// A call can continue listening while Python imports and warms its model.
     func prewarm(){
+        if version=="custom",profile?.isRVC==true{
+            Task{@MainActor [weak self] in if let self,let file=try? await self.nativeBase("你好。"){try? FileManager.default.removeItem(at:file)}}
+        }
         let op=Operation()
         lane.async{[weak self] in
             guard let self else{return}
             do {
-                try self.begin(op,timeout:45)
+                try self.begin(op,timeout:60)
                 _=try self.obtain(op)
             }catch{self.dropWorker()}
             self.end(op)
@@ -76,6 +93,7 @@ final class CallVoiceSession: @unchecked Sendable {
     func close(){
         lock.lock();closed=true;active?.cancel();let w=worker;let runningFallback=fallback;lock.unlock()
         runningFallback?.cancel()
+        Task{@MainActor [weak self] in self?.nativeWriter?.cancel()}
         if let w {terminate(w)}
         lane.async{[self] in self.dropWorker()}
     }
@@ -129,25 +147,34 @@ final class CallVoiceSession: @unchecked Sendable {
         dropWorker()
         guard !disabled,let helper else {throw Failure()}
         let fm=FileManager.default
-        let root=fm.homeDirectoryForCurrentUser.appendingPathComponent("VirtualChatVoice",isDirectory:true)
+        let root=runtimeRoot
         let gpt=root.appendingPathComponent("GPT-SoVITS",isDirectory:true)
-        let python=root.appendingPathComponent("gpt-env/bin/python")
+        let isRVC=version=="custom" && profile?.isRVC==true
+        let python=root.appendingPathComponent(isRVC ? "rvc-env/bin/python":"gpt-env/bin/python")
         guard fm.isExecutableFile(atPath:python.path),fm.isReadableFile(atPath:helper.path) else{disabled=true;throw Failure()}
+        if version=="custom"{guard let profile else{throw Failure()};try CustomVoice.validate(profile)}
         let scratch=fm.temporaryDirectory.appendingPathComponent("virtualchat-call-"+UUID().uuidString,isDirectory:true)
         try fm.createDirectory(at:scratch,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         let process=Process(),stdin=Pipe(),stdout=Pipe()
         process.executableURL=python
-        process.arguments=[helper.path,"--root",root.path,"--epoch",String(version.dropFirst())]
-        process.currentDirectoryURL=gpt
+        process.arguments=[helper.path,"--root",root.path,"--epoch",version=="custom" ? "4":String(version.dropFirst())]
+        if version=="custom"{
+            guard let profile else{throw Failure()};try CustomVoice.validate(profile)
+            let file=scratch.appendingPathComponent("profile.json")
+            try JSONEncoder().encode(profile).write(to:file,options:.withoutOverwriting)
+            try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
+            process.arguments? += ["--profile",file.path]
+        }
+        process.currentDirectoryURL=isRVC ? root.appendingPathComponent("RVC"):gpt
         var env=[
             "HOME":fm.homeDirectoryForCurrentUser.path,
             "PATH":fm.homeDirectoryForCurrentUser.path+"/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "LANG":"en_US.UTF-8","PYTHONUTF8":"1","PYTHONIOENCODING":"utf-8",
-            "PYTHONPATH":gpt.path+"/GPT_SoVITS:"+gpt.path,"version":"v2","HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
-            "TMPDIR":scratch.path,"OMP_NUM_THREADS":"4","MKL_NUM_THREADS":"4","OPENBLAS_NUM_THREADS":"4"
+            "PYTHONPATH":isRVC ? root.appendingPathComponent("RVC").path:gpt.path+"/GPT_SoVITS:"+gpt.path,"version":"v2","HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1",
+            "TMPDIR":scratch.path,"OMP_NUM_THREADS":isRVC ? "1":"4","MKL_NUM_THREADS":isRVC ? "1":"4","OPENBLAS_NUM_THREADS":isRVC ? "1":"4","VIRIDIS_LOW_LATENCY":fast ? "1":"0"
         ]
         for (key,relative) in [("HF_HOME","cache/huggingface"),("TORCH_HOME","cache/torch"),("NUMBA_CACHE_DIR","cache/numba"),("MPLCONFIGDIR","cache/matplotlib")] {
-            env[key]=root.appendingPathComponent(relative).path
+            env[key]=root.appendingPathComponent(isRVC && key=="NUMBA_CACHE_DIR" ? "cache/numba-rvc":relative).path
         }
         process.environment=env
         process.standardInput=stdin;process.standardOutput=stdout;process.standardError=FileHandle.nullDevice
@@ -174,12 +201,19 @@ final class CallVoiceSession: @unchecked Sendable {
             throw error
         }
     }
-    func synthesize(text:String,timeout:TimeInterval=90)async throws->URL{
+    func synthesize(text:String,timeout:TimeInterval=90,lowLatency:Bool?=nil)async throws->URL{
         let text=text.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !text.isEmpty,text.count<=1200,!text.contains("\0"),["e4","e6"].contains(version) else{throw Failure()}
+        guard !text.isEmpty,text.count<=1200,!text.contains("\0"),["e4","e6","custom"].contains(version),version != "custom" || profile != nil else{throw Failure()}
         let op=Operation()
         let budget=timeout.isFinite ? min(300,max(5,timeout)):90
         let deadline=ProcessInfo.processInfo.systemUptime+budget
+        let requestFast=lowLatency ?? fast
+        var base:URL?
+        if version=="custom",profile?.isRVC==true{
+            do{base=try await nativeBase(text,lowLatency:requestFast)}catch{try Task.checkCancellation()}
+        }
+        defer{if let base{try? FileManager.default.removeItem(at:base)}}
+        let nativeInput=base
         do {
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation{continuation in
@@ -190,11 +224,13 @@ final class CallVoiceSession: @unchecked Sendable {
                             try begin(op,timeout:remaining)
                             defer{end(op)}
                             let w=try obtain(op)
-                            let filename="VirtualChat 伙伴-"+version+"-"+UUID().uuidString+".wav"
-                            let out=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("VirtualChatVoice/outputs").appendingPathComponent(filename)
+                            let filename=(version=="custom" ? "custom-voice":"VirtualChat 伙伴-"+version)+"-"+UUID().uuidString+".wav"
+                            let out=runtimeRoot.appendingPathComponent("outputs").appendingPathComponent(filename)
                             var keep=false
                             defer{if !keep{try? FileManager.default.removeItem(at:out)}}
-                            try w.send(["event":"render","id":op.id.uuidString,"text":text,"filename":filename])
+                            var fields:[String:Any]=["event":"render","id":op.id.uuidString,"text":text,"filename":filename,"fast":requestFast]
+                            if let nativeInput{fields["basePath"]=nativeInput.path}
+                            try w.send(fields)
                             let answer=try w.read();try check(op)
                             guard answer["event"] as? String=="done",answer["id"] as? String==op.id.uuidString,
                               let audio=try? AVAudioFile(forReading:out),audio.length>3200,
@@ -210,6 +246,7 @@ final class CallVoiceSession: @unchecked Sendable {
             // If the new helper is unavailable, retain the established offline
             // CLI path; never repeat a cancelled or hung-up call.
             try check(op);try Task.checkCancellation()
+            if isolatedRuntime{throw error}
             let remaining=deadline-ProcessInfo.processInfo.systemUptime
             guard remaining>=5 else {throw Failure(reason:"本机声库合成超时，请重试较短的回复。")}
             let child=try makeFallback(text:text,timeout:remaining)
@@ -225,8 +262,9 @@ final class CallVoiceSession: @unchecked Sendable {
     private func makeFallback(text:String,timeout:TimeInterval)throws->Task<URL,Error>{
         lock.lock();defer{lock.unlock()}
         guard !closed else{throw CancellationError()}
-        let child=Task{[version] in
+        let child=Task{[version,profile] in
             try Task.checkCancellation()
+            if version=="custom",let profile{return try await CustomVoice.synthesize(text:text,profile:profile,timeout:timeout)}
             return try await VoiceEngine.synthesize(text:text,version:version,timeout:timeout)
         }
         fallback=child

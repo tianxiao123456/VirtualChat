@@ -405,7 +405,7 @@
 "粤语" = "Cantonais";
 "系统权限" = "Autorisations système";
 "结束通话" = "Raccrocher";
-"给伙伴发消息…" = "Écrire à VirtualChat…";
+"给伙伴发消息…" = "Écrire à Xiaolü…";
 "继续" = "Continuer";
 "编辑 API 连接" = "Modifier la connexion API";
 "编辑" = "Modifier";
@@ -538,7 +538,7 @@
 "陪聊角色" = "Personnage de discussion";
 "隐私保护：仅计长度，不回显消息正文、记忆、提示词、工具结果或密钥。" = "Confidentialité : seules les longueurs sont comptées ; aucun texte de message, mémoire, prompt, résultat d’outil ou clé n’est affiché.";
 "静音" = "Couper le son";
-"个人 AI 伙伴" = "Compagnon IA de fans non officiel";
+"非官方 AI 同人伙伴" = "Compagnon IA de fans non officiel";
 "韩语" = "Coréen";
 "音频库" = "Bibliothèque audio";
 "页面控件" = "Contrôles de page";
@@ -554,3 +554,109 @@
 "默认声线版本" = "Version vocale par défaut";
 "默认工作区" = "Espace de travail par défaut";
 "默认工作区路径已被重定向，请重新选择。" = "Le chemin de l’espace par défaut a été redirigé ; choisissez-le à nouveau.";
+
+"上下文预览 · 参考刻度" = "Aperçu du contexte · Échelle de référence";
+"环形进度参考刻度" = "Échelle de référence de l’anneau";
+"参考刻度只用于环形显示，不代表模型实际上下文上限。" = "Cette échelle sert uniquement à la visualisation et ne représente pas la limite de contexte réelle du modèle.";
+
+"选择项目文件夹…" = "Choisir un dossier de projet…";
+"确认选择" = "Confirmer la sélection";
+"选择目标应用" = "Choisir l’application cible";
+
+"已读" = "Lu";
+"API 已确认接收消息" = "Réception confirmée par l’API";
+"回复这条消息" = "Répondre au message";
+"取消引用" = "Annuler la citation";
+"引用消息" = "Message cité";
+"正在等待 AI 回复…" = "En attente de la réponse de l’IA…";
+"正在重新生成回复…" = "Nouvelle génération de la réponse…";
+
+"默认智能体权限" = "Autorisations par défaut de l’agent";
+"个人资料" = "Profil personnel";
+"昵称" = "Pseudo";
+"输入昵称" = "Saisir un pseudo";
+"希望如何称呼你" = "Nom d’usage souhaité";
+"个人简介" = "Présentation";
+"兴趣与偏好" = "Intérêts et préférences";
+"陪聊个性化" = "Personnalisation du compagnon";
+"在陪聊中使用个人资料" = "Utiliser le profil dans la conversation";
+"默认文件打开应用" = "Application d’ouverture de fichiers par défaut";
+"跟随系统默认" = "Suivre le réglage système";
+"选择应用…" = "Choisir une application…";
+"所选应用已不可用" = "Application sélectionnée indisponible";
+"用默认应用打开…" = "Ouvrir avec l’application par défaut…";
+"使用外部应用打开文件？" = "Ouvrir le fichier dans une application externe ?";
+"阻止自动休眠" = "Empêcher la veille automatique";
+"电源" = "Énergie";
+"将自动权限设为默认？" = "Définir l’accès automatique par défaut ?";
+"授权当前目录" = "Autoriser le dossier actuel";
+"授权当前工作区作为自动默认范围…" = "Autoriser cet espace de travail pour l’accès automatique…";
+
+"快捷键" = "Raccourcis";
+"发送消息或生成语音" = "Envoyer un message ou générer un audio";
+"组合键" = "Touches modificatrices";
+"按键" = "Touche";
+"恢复默认快捷键" = "Rétablir les raccourcis";
+"快捷键已被其他操作占用，或与系统保留快捷键冲突。" = "Ce raccourci est déjà attribué ou réservé par macOS.";
+"仅在 VirtualChat 内生效。保留 macOS 常用系统和编辑快捷键；选择关闭可取消此操作快捷键。" = "Valable uniquement dans VirtualChat. Les raccourcis macOS standard restent réservés.";
+
+"插件" = "Extensions";
+"技能" = "Compétences";
+"推荐" = "Recommandées";
+"已添加" = "Ajoutées";
+"搜索插件" = "Rechercher une extension";
+"搜索技能" = "Rechercher une compétence";
+"自定义插件" = "Extension personnalisée";
+"插件功能" = "Extensions";
+"启用 MCP 插件" = "Activer les extensions MCP";
+"代码审查" = "Revue de code";
+"启用本地代码审查" = "Activer la revue de code locale";
+"默认审查范围" = "Périmètre de revue par défaut";
+"当前工作区" = "Arborescence de travail";
+"暂存区" = "Modifications indexées";
+"对比目标分支" = "Comparer la branche cible";
+"目标分支" = "Branche cible";
+"自定义审查规则" = "Règles de revue personnalisées";
+"分支前缀" = "Préfixe des branches";
+"提交和 Pull Request" = "Commits et pull requests";
+"提交说明" = "Instructions de commit";
+"PR 说明" = "Instructions de PR";
+"PR 审查后续说明" = "Instructions de suivi de revue PR";
+"对话文件" = "Fichiers de conversation";
+"文件" = "Fichiers";
+"浏览器" = "Navigateur";
+"另存为" = "Enregistrer sous";
+"选择打开应用…" = "Choisir une application…";
+"使用默认应用打开" = "Ouvrir avec l’application par défaut";
+"重新读取文件" = "Recharger le fichier";
+"关闭文件" = "Fermer le fichier";
+"无法预览" = "Aperçu indisponible";
+"没有打开的文件" = "Aucun fichier ouvert";
+"在右侧打开文件" = "Ouvrir le fichier à droite";
+"在右侧预览附件" = "Aperçu de la pièce jointe à droite";
+
+"声库搜索" = "Recherche de voix";
+"搜索声库" = "Rechercher une voix";
+"AI 搜索" = "Recherche IA";
+"查看来源" = "Voir la source";
+"下载" = "Télécharger";
+"选择已下载声库" = "Choisir une voix téléchargée";
+"推理格式" = "Format d’inférence";
+"查看原始发布页" = "Voir la publication originale";
+
+"界面色调" = "Teinte de l’interface";
+"根据背景图片自动匹配" = "Adapter automatiquement au fond";
+"主色调" = "Teinte principale";
+"打开色盘" = "Ouvrir la palette";
+"选择主色调" = "Choisir la teinte principale";
+"色相盘" = "Roue chromatique";
+"色相" = "Teinte";
+"饱和度" = "Saturation";
+"明度" = "Luminosité";
+"应用" = "Appliquer";
+"请输入 6 位十六进制颜色。" = "Saisissez une couleur HEX à 6 chiffres.";
+
+"界面风格" = "Style de l’interface";
+"苹果默认" = "Style Apple par défaut";
+"自定义色调" = "Teinte personnalisée";
+"恢复苹果风" = "Rétablir le style Apple";

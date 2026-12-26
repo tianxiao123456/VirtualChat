@@ -302,6 +302,7 @@ struct VoiceCallConfiguration {
     private var failureStage:FailureStage = .recognition
     private var pendingTurn:ChatMessage?
     private var pendingAnswer:String?
+    private var completedSpeechSegments=0
     var canSkip:Bool{active && phase == .paused && pendingTurn != nil}
     var retryTitle:String{phase == .paused ? (failureStage == .api ? "重试 API 回复" : (failureStage == .voice ? "重试朗读" : "继续通话")) : "打断回复"}
     var active:Bool {started != nil}
@@ -313,6 +314,8 @@ struct VoiceCallConfiguration {
     private var config:VoiceCallConfiguration?
     private let usesDefaultSynthesis:Bool
     private var fastVoice:CallVoiceSession?
+    private var warmVersion=""
+    private var warmProfile:CustomVoiceProfile?
     private var generation=UUID()
     private var job:Task<Void,Never>?
     private var retryTask:Task<Void,Never>?
@@ -368,7 +371,7 @@ struct VoiceCallConfiguration {
             guard settings.volume.isFinite,settings.volume>0 else{throw CallError("App 输出音量为 0%，请先在声音设置调高。")}
             guard ["e4","e6","custom"].contains(settings.voice) else{throw CallError("请选择有效的声库版本。")}
         }catch{warning=error.localizedDescription;return}
-        generation=UUID();history=[];pendingTurn=nil;pendingAnswer=nil;heardText="";replyText="";config=settings;muted=false;warning="";retry.reset();started=Date();listen()
+        generation=UUID();history=[];pendingTurn=nil;pendingAnswer=nil;completedSpeechSegments=0;heardText="";replyText="";config=settings;muted=false;warning="";retry.reset();started=Date();listen()
     }
     private func listen() {
         guard active else{return}
@@ -393,14 +396,31 @@ struct VoiceCallConfiguration {
             else{self.pause(failure.message,help:failure.help)}
         })
     }
-    /// Prewarm only once a genuine call has obtained mic access and is ready;
-    /// it is not started in the idle UI or with a test-injected synthesizer.
-    private func prepareVoiceIfNeeded(){
-        guard usesDefaultSynthesis,active,fastVoice==nil,let version=config?.voice,["e4","e6"].contains(version) else{return}
-        let session=CallVoiceSession(version:version)
-        fastVoice=session;session.prewarm()
+    /// Open the local model while the user enters the call page. Transfer a
+    /// matching resident chat worker instead of paying the model load twice.
+    func primeVoice(version:String,profile:CustomVoiceProfile?,reused:CallVoiceSession?=nil){
+        let selected=version=="custom" ? profile:nil
+        guard usesDefaultSynthesis,["e4","e6","custom"].contains(version),version != "custom" || selected != nil else{reused?.close();return}
+        if let reused{
+            releaseWarmVoice();fastVoice=reused;warmVersion=version;warmProfile=selected;return
+        }
+        if fastVoice != nil,warmVersion==version,warmProfile==selected{return}
+        releaseWarmVoice()
+        let session=CallVoiceSession(version:version,profile:selected,fast:true)
+        fastVoice=session;warmVersion=version;warmProfile=selected;session.prewarm()
     }
-    private func releaseWarmVoice(){fastVoice?.close();fastVoice=nil}
+    func takeIdleWarmVoice(version:String,profile:CustomVoiceProfile?)->CallVoiceSession? {
+        guard !active else{return nil}
+        let selected=version=="custom" ? profile:nil
+        guard warmVersion==version,warmProfile==selected else{releaseWarmVoice();return nil}
+        let session=fastVoice;fastVoice=nil;warmVersion="";warmProfile=nil;return session
+    }
+    func discardIdleWarmVoice(){if !active{releaseWarmVoice()}}
+    private func prepareVoiceIfNeeded(){
+        guard active,let cfg=config else{return}
+        primeVoice(version:cfg.voice,profile:cfg.profile)
+    }
+    private func releaseWarmVoice(){fastVoice?.close();fastVoice=nil;warmVersion="";warmProfile=nil}
     private func restartAfterSilence(){
         guard active,!muted else{return}
         let id=UUID();generation=id;listener.stop();listenReadyAt=nil
@@ -444,7 +464,7 @@ struct VoiceCallConfiguration {
     }
     private func respond(_ text:String) {
         guard active else{return}
-        heardText=text;replyText="";pendingTurn=ChatMessage(role:"user",content:text);pendingAnswer=nil
+        heardText=text;replyText="";pendingTurn=ChatMessage(role:"user",content:text);pendingAnswer=nil;completedSpeechSegments=0
         runPending()
     }
     private func runPending(){
@@ -452,7 +472,7 @@ struct VoiceCallConfiguration {
         listener.stop();warning=""
         let id=UUID();generation=id
         phase=pendingAnswer==nil ? .thinking:.synthesizing
-        let persona=config.persona+"\n当前是实时语音通话。自然口语，优先一两句、100字以内的中文文字，不使用 Markdown、代码、长列表或动作旁白。"
+        let persona=config.persona+"\n当前是实时语音通话。自然口语，优先一两句、50字以内的中文文字，第一句尽量简短，不使用 Markdown、代码、长列表或动作旁白。"
         job=Task{[weak self] in
             guard let self else{return}
             var stage:FailureStage = .api
@@ -461,7 +481,7 @@ struct VoiceCallConfiguration {
                     let messages=Array(history.suffix(24))+[turn]
                     let answer=try await reply(config.settings,config.key,messages,persona)
                     guard active,generation==id,!Task.isCancelled else{return}
-                    pendingAnswer=answer;replyText=answer
+                    pendingAnswer=answer;completedSpeechSegments=0;replyText=answer
                     let replyMessage=ChatMessage(role:"assistant",content:answer)
                     history=Array((messages+[replyMessage]).suffix(24))
                     notifyReply(replyMessage.id)
@@ -470,21 +490,73 @@ struct VoiceCallConfiguration {
                 stage = .voice;phase = .synthesizing
                 let spoken=Self.speakable(answer)
                 guard !spoken.isEmpty else{throw CallError("回复没有可朗读文字，请跳过本轮。")}
-                let file:URL
-                if let fastVoice {file=try await fastVoice.synthesize(text:spoken,timeout:90)}
-                else {file=try await synthesize(spoken,config.voice,config.profile)}
-                defer{try? FileManager.default.removeItem(at:file)}
+                if usesDefaultSynthesis {
+                    try await playLowLatency(spoken,config:config,id:id)
+                }else{
+                    let file=try await synthesize(spoken,config.voice,config.profile)
+                    defer{try? FileManager.default.removeItem(at:file)}
+                    guard active,generation==id,!Task.isCancelled else{return}
+                    phase = .speaking;try await player.play(file,volume:config.volume)
+                }
                 guard active,generation==id,!Task.isCancelled else{return}
-                phase = .speaking
-                try await player.play(file,volume:config.volume)
-                guard active,generation==id,!Task.isCancelled else{return}
-                job=nil;pendingTurn=nil;pendingAnswer=nil;listen()
+                job=nil;pendingTurn=nil;pendingAnswer=nil;completedSpeechSegments=0;listen()
             }catch{
                 guard active,generation==id,!Task.isCancelled else{return}
                 job=nil
                 let prefix=stage == .api ? "API 回复失败：" : "本机朗读失败："
                 pause(prefix+error.localizedDescription,stage:stage)
             }
+        }
+    }
+    // Start the first natural clause promptly; synthesize the next clause
+    // during playback rather than waiting for every word before the first sound.
+    static func lowLatencySegments(_ text:String)->[String]{
+        if text.count<=16{return [text]}
+        let punctuation=Set("，。！？；、,.!?;")
+        var result=[String](),part=""
+        for ch in text{
+            part.append(ch)
+            let limit=result.isEmpty ? 16:28
+            let minimum=result.isEmpty ? 5:9
+            if (part.count>=minimum && punctuation.contains(ch)) || (part.count>=limit && (ch.isWhitespace || ch.unicodeScalars.contains(where:{$0.value>0x2E80}))) || part.count>=48{
+                let ready=part.trimmingCharacters(in:.whitespacesAndNewlines);if !ready.isEmpty{result.append(ready)};part=""
+            }
+        }
+        let tail=part.trimmingCharacters(in:.whitespacesAndNewlines);if !tail.isEmpty{result.append(tail)}
+        // Tiny final punctuation/character tails should not cost an extra inference.
+        if result.count>1,result.last!.count<=3{let tail=result.removeLast();result[result.count-1]+=tail}
+        return result.isEmpty ? [text]:result
+    }
+    private func playLowLatency(_ text:String,config:VoiceCallConfiguration,id:UUID) async throws{
+        let segments=Self.lowLatencySegments(text)
+        let start=min(completedSpeechSegments,segments.count)
+        guard start<segments.count else{return}
+        func render(_ fragment:String)->Task<URL,Error>{
+            let worker=fastVoice,producer=synthesize
+            return Task{
+                try Task.checkCancellation()
+                if let worker{return try await worker.synthesize(text:fragment,timeout:90,lowLatency:true)}
+                return try await producer(fragment,config.voice,config.profile)
+            }
+        }
+        var pending:Task<URL,Error>?=render(segments[start])
+        defer{
+            if let remaining=pending{
+                remaining.cancel()
+                Task{if let unused=try? await remaining.value{try? FileManager.default.removeItem(at:unused)}}
+            }
+        }
+        for index in start..<segments.count {
+            guard active,generation==id,!Task.isCancelled,let task=pending else{throw CancellationError()}
+            phase = .synthesizing
+            let file=try await withTaskCancellationHandler{try await task.value}onCancel:{task.cancel()};pending=nil
+            defer{try? FileManager.default.removeItem(at:file)}
+            guard active,generation==id,!Task.isCancelled else{throw CancellationError()}
+            if index+1<segments.count{pending=render(segments[index+1])}
+            phase = .speaking
+            try await player.play(file,volume:config.volume)
+            guard active,generation==id,!Task.isCancelled else{throw CancellationError()}
+            completedSpeechSegments=index+1
         }
     }
     func toggleMute() {
@@ -496,12 +568,12 @@ struct VoiceCallConfiguration {
     }
     func interrupt() {
         guard active else{return}
-        generation=UUID();job?.cancel();job=nil;retryTask?.cancel();retryTask=nil;listener.stop();player.stop();pendingTurn=nil;pendingAnswer=nil;retry.reset();warning="";listen()
+        generation=UUID();job?.cancel();job=nil;retryTask?.cancel();retryTask=nil;listener.stop();player.stop();pendingTurn=nil;pendingAnswer=nil;completedSpeechSegments=0;retry.reset();warning="";listen()
     }
     func resume(){guard active,phase == .paused else{return};retry.reset();warning="";if pendingTurn != nil{runPending()}else{listen()}}
     func hangUp(){
         generation=UUID();job?.cancel();job=nil;retryTask?.cancel();retryTask=nil;listener.stop();player.stop();retry.reset();listenReadyAt=nil
         releaseWarmVoice()
-        config=nil;history=[];pendingTurn=nil;pendingAnswer=nil;heardText="";replyText="";started=nil;muted=false;warning="";recognitionHelp=nil;phase = .idle
+        config=nil;history=[];pendingTurn=nil;pendingAnswer=nil;completedSpeechSegments=0;heardText="";replyText="";started=nil;muted=false;warning="";recognitionHelp=nil;phase = .idle
     }
 }

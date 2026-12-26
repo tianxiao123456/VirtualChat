@@ -405,7 +405,7 @@
 "粤语" = "Kantonesisch";
 "系统权限" = "Systemberechtigungen";
 "结束通话" = "Anruf beenden";
-"给伙伴发消息…" = "Nachricht an VirtualChat…";
+"给伙伴发消息…" = "Nachricht an Xiaolü…";
 "继续" = "Fortfahren";
 "编辑 API 连接" = "API-Verbindung bearbeiten";
 "编辑" = "Bearbeiten";
@@ -538,7 +538,7 @@
 "陪聊角色" = "Chatfigur";
 "隐私保护：仅计长度，不回显消息正文、记忆、提示词、工具结果或密钥。" = "Datenschutz: Nur Längen werden gezählt; Nachrichtentexte, Speicher, Prompts, Werkzeugeergebnisse und Schlüssel werden nicht angezeigt.";
 "静音" = "Stummschalten";
-"个人 AI 伙伴" = "Inoffizieller KI-Fanbegleiter";
+"非官方 AI 同人伙伴" = "Inoffizieller KI-Fanbegleiter";
 "韩语" = "Koreanisch";
 "音频库" = "Audiothek";
 "页面控件" = "Seitenelemente";
@@ -554,3 +554,109 @@
 "默认声线版本" = "Standard-Stimmversion";
 "默认工作区" = "Standardarbeitsbereich";
 "默认工作区路径已被重定向，请重新选择。" = "Der Pfad des Standardarbeitsbereichs wurde umgeleitet; erneut auswählen.";
+
+"上下文预览 · 参考刻度" = "Kontextvorschau · Referenzskala";
+"环形进度参考刻度" = "Referenzskala des Rings";
+"参考刻度只用于环形显示，不代表模型实际上下文上限。" = "Die Referenzskala dient nur der Darstellung und ist nicht das tatsächliche Kontextlimit des Modells.";
+
+"选择项目文件夹…" = "Projektordner auswählen…";
+"确认选择" = "Auswahl bestätigen";
+"选择目标应用" = "Ziel-App auswählen";
+
+"已读" = "Gelesen";
+"API 已确认接收消息" = "API hat den Empfang bestätigt";
+"回复这条消息" = "Auf Nachricht antworten";
+"取消引用" = "Zitat entfernen";
+"引用消息" = "Zitierte Nachricht";
+"正在等待 AI 回复…" = "Warte auf KI-Antwort…";
+"正在重新生成回复…" = "Antwort wird neu erstellt…";
+
+"默认智能体权限" = "Standard-Agentenberechtigungen";
+"个人资料" = "Persönliches Profil";
+"昵称" = "Spitzname";
+"输入昵称" = "Spitznamen eingeben";
+"希望如何称呼你" = "Gewünschte Anrede";
+"个人简介" = "Über dich";
+"兴趣与偏好" = "Interessen und Vorlieben";
+"陪聊个性化" = "Personalisierung des Begleiters";
+"在陪聊中使用个人资料" = "Profil im Begleiter-Chat verwenden";
+"默认文件打开应用" = "Standard-App zum Öffnen von Dateien";
+"跟随系统默认" = "Systemstandard verwenden";
+"选择应用…" = "App auswählen…";
+"所选应用已不可用" = "Ausgewählte App nicht verfügbar";
+"用默认应用打开…" = "Mit Standard-App öffnen…";
+"使用外部应用打开文件？" = "Datei in externer App öffnen?";
+"阻止自动休眠" = "Automatischen Ruhezustand verhindern";
+"电源" = "Energie";
+"将自动权限设为默认？" = "Automatischen Zugriff als Standard festlegen?";
+"授权当前目录" = "Aktuellen Ordner autorisieren";
+"授权当前工作区作为自动默认范围…" = "Aktuellen Arbeitsbereich für automatischen Zugriff autorisieren…";
+
+"快捷键" = "Tastaturkurzbefehle";
+"发送消息或生成语音" = "Nachricht senden oder Audio erzeugen";
+"组合键" = "Modifikatortasten";
+"按键" = "Taste";
+"恢复默认快捷键" = "Kurzbefehle zurücksetzen";
+"快捷键已被其他操作占用，或与系统保留快捷键冲突。" = "Dieser Kurzbefehl ist bereits belegt oder von macOS reserviert.";
+"仅在 VirtualChat 内生效。保留 macOS 常用系统和编辑快捷键；选择关闭可取消此操作快捷键。" = "Gilt nur in VirtualChat. macOS-Standardkürzel bleiben erhalten; Aus deaktiviert den Kurzbefehl.";
+
+"插件" = "Plugins";
+"技能" = "Skills";
+"推荐" = "Empfohlen";
+"已添加" = "Hinzugefügt";
+"搜索插件" = "Plugins suchen";
+"搜索技能" = "Skills suchen";
+"自定义插件" = "Eigenes Plugin";
+"插件功能" = "Plugin-Funktion";
+"启用 MCP 插件" = "MCP-Plugins aktivieren";
+"代码审查" = "Code-Review";
+"启用本地代码审查" = "Lokales Code-Review aktivieren";
+"默认审查范围" = "Standard-Review-Bereich";
+"当前工作区" = "Arbeitsverzeichnis";
+"暂存区" = "Vorgemerkte Änderungen";
+"对比目标分支" = "Zielbranch vergleichen";
+"目标分支" = "Zielbranch";
+"自定义审查规则" = "Eigene Review-Regeln";
+"分支前缀" = "Branch-Präfix";
+"提交和 Pull Request" = "Commits und Pull Requests";
+"提交说明" = "Commit-Anweisungen";
+"PR 说明" = "PR-Anweisungen";
+"PR 审查后续说明" = "PR-Review-Folgeanweisungen";
+"对话文件" = "Konversationsdateien";
+"文件" = "Dateien";
+"浏览器" = "Browser";
+"另存为" = "Speichern unter";
+"选择打开应用…" = "App auswählen…";
+"使用默认应用打开" = "Mit Standard-App öffnen";
+"重新读取文件" = "Datei neu laden";
+"关闭文件" = "Datei schließen";
+"无法预览" = "Vorschau nicht möglich";
+"没有打开的文件" = "Keine offenen Dateien";
+"在右侧打开文件" = "Datei rechts öffnen";
+"在右侧预览附件" = "Anhang rechts anzeigen";
+
+"声库搜索" = "Stimmmodelle suchen";
+"搜索声库" = "Stimmmodell suchen";
+"AI 搜索" = "KI-Suche";
+"查看来源" = "Quelle ansehen";
+"下载" = "Herunterladen";
+"选择已下载声库" = "Heruntergeladenes Stimmmodell wählen";
+"推理格式" = "Inferenzformat";
+"查看原始发布页" = "Originalveröffentlichung öffnen";
+
+"界面色调" = "Oberflächenfarbton";
+"根据背景图片自动匹配" = "Automatisch an Hintergrundbild anpassen";
+"主色调" = "Hauptfarbton";
+"打开色盘" = "Farbpalette öffnen";
+"选择主色调" = "Hauptfarbton wählen";
+"色相盘" = "Farbkreis";
+"色相" = "Farbton";
+"饱和度" = "Sättigung";
+"明度" = "Helligkeit";
+"应用" = "Anwenden";
+"请输入 6 位十六进制颜色。" = "Geben Sie eine sechsstellige HEX-Farbe ein.";
+
+"界面风格" = "Oberflächenstil";
+"苹果默认" = "Apple-Standard";
+"自定义色调" = "Eigener Farbton";
+"恢复苹果风" = "Apple-Stil wiederherstellen";

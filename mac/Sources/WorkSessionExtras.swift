@@ -18,7 +18,7 @@ enum SessionTemplates {
     }
 }
 struct PublicSessionTranscript: Encodable {
-    struct Entry: Encodable { let role:String; let text:String; let attachments:[String] }
+    struct Entry: Encodable { let role:String; let text:String; let attachments:[String]; let replyTo:ChatReplyReference? }
     let version = 1
     let title:String
     let messages:[Entry]
@@ -30,7 +30,7 @@ struct PublicSessionTranscript: Encodable {
                 (($0.displayName.replacingOccurrences(of:"\\",with:"/") as NSString).lastPathComponent)
                     .components(separatedBy:.controlCharacters).joined()
             }.filter { !$0.isEmpty && $0 != "." && $0 != ".." && $0 != "/" } : []
-            return Entry(role:m.role,text:m.content,attachments:names)
+            return Entry(role:m.role,text:m.content,attachments:names,replyTo:m.replyTo)
         }
     }
     var latestReply:String? { messages.last { $0.role == "assistant" && !$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }?.text }
@@ -39,7 +39,7 @@ struct PublicSessionTranscript: Encodable {
         if markdown {
             let body = messages.map { item in
                 let names = item.attachments.isEmpty ? "" : "\n\n附件：" + item.attachments.joined(separator:"、")
-                return "## " + (item.role == "user" ? "用户" : "助手") + "\n\n" + item.text + names
+                return "## " + (item.role == "user" ? "用户" : "助手") + "\n\n" + (item.replyTo.map{$0.markdown+"\n\n"} ?? "") + item.text + names
             }
             return Data((["# " + title] + body).joined(separator:"\n\n").utf8)
         }

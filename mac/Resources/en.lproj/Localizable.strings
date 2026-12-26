@@ -405,7 +405,7 @@
 "粤语" = "Cantonese";
 "系统权限" = "System permissions";
 "结束通话" = "End call";
-"给伙伴发消息…" = "Message VirtualChat…";
+"给伙伴发消息…" = "Message Xiaolü…";
 "继续" = "Continue";
 "编辑 API 连接" = "Edit API connection";
 "编辑" = "Edit";
@@ -538,7 +538,7 @@
 "陪聊角色" = "Chat character";
 "隐私保护：仅计长度，不回显消息正文、记忆、提示词、工具结果或密钥。" = "Privacy: counts length only; never reveals message text, memory, prompts, tool results, or keys.";
 "静音" = "Mute";
-"个人 AI 伙伴" = "Unofficial AI fan companion";
+"非官方 AI 同人伙伴" = "Unofficial AI fan companion";
 "韩语" = "Korean";
 "音频库" = "Audio library";
 "页面控件" = "Page controls";
@@ -554,3 +554,109 @@
 "默认声线版本" = "Default voice version";
 "默认工作区" = "Default workspace";
 "默认工作区路径已被重定向，请重新选择。" = "The default workspace path was redirected; choose it again.";
+
+"上下文预览 · 参考刻度" = "Context preview · Reference scale";
+"环形进度参考刻度" = "Ring reference scale";
+"参考刻度只用于环形显示，不代表模型实际上下文上限。" = "The reference scale is for visualization only, not the model’s actual context limit.";
+
+"选择项目文件夹…" = "Choose project folder…";
+"确认选择" = "Confirm selection";
+"选择目标应用" = "Select target app";
+
+"已读" = "Read";
+"API 已确认接收消息" = "API confirmed receipt";
+"回复这条消息" = "Reply to message";
+"取消引用" = "Cancel quote";
+"引用消息" = "Quoted message";
+"正在等待 AI 回复…" = "Waiting for AI reply…";
+"正在重新生成回复…" = "Regenerating reply…";
+
+"默认智能体权限" = "Default agent permissions";
+"个人资料" = "Personal profile";
+"昵称" = "Nickname";
+"输入昵称" = "Enter nickname";
+"希望如何称呼你" = "Preferred form of address";
+"个人简介" = "About you";
+"兴趣与偏好" = "Interests and preferences";
+"陪聊个性化" = "Companion personalization";
+"在陪聊中使用个人资料" = "Use profile in companion chat";
+"默认文件打开应用" = "Default file opening app";
+"跟随系统默认" = "Follow system default";
+"选择应用…" = "Select app…";
+"所选应用已不可用" = "Selected app unavailable";
+"用默认应用打开…" = "Open with default app…";
+"使用外部应用打开文件？" = "Open file in an external app?";
+"阻止自动休眠" = "Prevent automatic sleep";
+"电源" = "Power";
+"将自动权限设为默认？" = "Set automatic access as default?";
+"授权当前目录" = "Authorize current folder";
+"授权当前工作区作为自动默认范围…" = "Authorize current workspace for automatic access…";
+
+"快捷键" = "Shortcuts";
+"发送消息或生成语音" = "Send message or generate audio";
+"组合键" = "Modifiers";
+"按键" = "Key";
+"恢复默认快捷键" = "Reset shortcuts";
+"快捷键已被其他操作占用，或与系统保留快捷键冲突。" = "This shortcut is already assigned or reserved by macOS.";
+"仅在 VirtualChat 内生效。保留 macOS 常用系统和编辑快捷键；选择关闭可取消此操作快捷键。" = "Applies only within VirtualChat. Standard macOS shortcuts are preserved; select Off to disable an action shortcut.";
+
+"插件" = "Plugins";
+"技能" = "Skills";
+"推荐" = "Recommended";
+"已添加" = "Added";
+"搜索插件" = "Search plugins";
+"搜索技能" = "Search skills";
+"自定义插件" = "Custom plugin";
+"插件功能" = "Plugins";
+"启用 MCP 插件" = "Enable MCP plugins";
+"代码审查" = "Code review";
+"启用本地代码审查" = "Enable local code review";
+"默认审查范围" = "Default review scope";
+"当前工作区" = "Working tree";
+"暂存区" = "Staged changes";
+"对比目标分支" = "Compare target branch";
+"目标分支" = "Target branch";
+"自定义审查规则" = "Custom review rules";
+"分支前缀" = "Branch prefix";
+"提交和 Pull Request" = "Commits and pull requests";
+"提交说明" = "Commit instructions";
+"PR 说明" = "PR instructions";
+"PR 审查后续说明" = "PR review follow-up instructions";
+"对话文件" = "Conversation files";
+"文件" = "Files";
+"浏览器" = "Browser";
+"另存为" = "Save as";
+"选择打开应用…" = "Choose application…";
+"使用默认应用打开" = "Open with default application";
+"重新读取文件" = "Reload file";
+"关闭文件" = "Close file";
+"无法预览" = "Cannot preview";
+"没有打开的文件" = "No open files";
+"在右侧打开文件" = "Open file on right";
+"在右侧预览附件" = "Preview attachment on right";
+
+"声库搜索" = "Voicebank search";
+"搜索声库" = "Search voicebanks";
+"AI 搜索" = "AI search";
+"查看来源" = "View source";
+"下载" = "Download";
+"选择已下载声库" = "Select downloaded voicebank";
+"推理格式" = "Inference format";
+"查看原始发布页" = "View original release";
+
+"界面色调" = "Interface tint";
+"根据背景图片自动匹配" = "Match background image automatically";
+"主色调" = "Main tint";
+"打开色盘" = "Open color palette";
+"选择主色调" = "Choose main tint";
+"色相盘" = "Hue wheel";
+"色相" = "Hue";
+"饱和度" = "Saturation";
+"明度" = "Brightness";
+"应用" = "Apply";
+"请输入 6 位十六进制颜色。" = "Enter a 6-digit HEX color.";
+
+"界面风格" = "Interface style";
+"苹果默认" = "Apple default";
+"自定义色调" = "Custom tint";
+"恢复苹果风" = "Restore Apple style";

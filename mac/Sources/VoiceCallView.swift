@@ -41,7 +41,8 @@ struct VoiceCallPage: View {
     }
     private var host:String { (try? ChatAPI.endpoint(config.baseURL).host) ?? "尚未配置" }
     private var title:String {selected?.name ?? sharedSelection.map{$0.0.name+" · "+$0.1.model} ?? "当前 API"}
-    private var accent:Color {StudioTheme.accent(scheme)}
+    @Environment(\.studioTone) private var studioTone
+    private var accent:Color {studioTone.accent(scheme)}
     var body:some View {
         VStack(spacing:0) {
             HStack {

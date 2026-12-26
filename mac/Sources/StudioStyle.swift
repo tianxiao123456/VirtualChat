@@ -23,6 +23,8 @@ struct StudioBackdrop: View {
 }
 struct VirtualChatMark: View {
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.studioTone) private var tone
+    @Environment(\.colorScheme) private var scheme
     @AppStorage(MarkPreference.key) private var storedStyle = MarkPreference.fallback.rawValue
     let size: CGFloat
     private let previewStyle: MarkStyle?
@@ -36,9 +38,9 @@ struct VirtualChatMark: View {
     private var selected: MarkStyle { previewStyle ?? MarkPreference.resolve(storedStyle) }
     var body: some View {
         ZStack {
-            Circle().fill(opaque ? Color(red: 0.33, green: 0.52, blue: 0.36) : Color(red: 0.39, green: 0.60, blue: 0.42))
+            Circle().fill(tone.isCustom ? tone.accent(scheme):(opaque ? Color(red:0.33,green:0.52,blue:0.36):Color(red:0.39,green:0.60,blue:0.42)))
             if !opaque {
-                Circle().fill(LinearGradient(colors: [Color(red: 0.84, green: 0.90, blue: 0.65), Color(red: 0.28, green: 0.51, blue: 0.36)],
+                Circle().fill(LinearGradient(colors: tone.isCustom ? [tone.rgb.readable(dark:false).color,tone.rgb.readable(dark:false).mixed(with:StudioRGB(0,0,0),amount:0.12).color]:[Color(red:0.84,green:0.90,blue:0.65),Color(red:0.28,green:0.51,blue:0.36)],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                 Circle().strokeBorder(.white.opacity(0.40), lineWidth: 1)
             }
@@ -65,19 +67,23 @@ struct StudioActionStyle: ViewModifier {
     }
 }
 struct StudioFloatingSurface: ViewModifier {
+    @Environment(\.studioTone) private var tone
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @ViewBuilder func body(content: Content) -> some View {
         if #available(macOS 26.0, *), !opaque {
-            content.glassEffect(.regular, in: .rect(cornerRadius: 22))
+            content.background(tone.isCustom ? tone.accent(scheme).opacity(0.07):Color.clear,in:RoundedRectangle(cornerRadius:22)).glassEffect(.regular, in: .rect(cornerRadius: 22))
         } else {
-            content.background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            content.background(tone.surface(scheme,.composer), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.primary.opacity(0.12)))
         }
     }
 }
 struct StudioContentPanel: ViewModifier {
+    @Environment(\.studioTone) private var tone
+    @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        content.background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+        content.background(tone.surface(scheme,.card), in: RoundedRectangle(cornerRadius: 21, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(.primary.opacity(0.08)))
     }
 }
@@ -163,6 +169,8 @@ struct StudioQuietButtonStyle: ButtonStyle {
         let configuration:ButtonStyle.Configuration
         let compact:Bool
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.studioTone) private var tone
+        @Environment(\.colorScheme) private var scheme
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovered=false
         var body:some View {
@@ -170,7 +178,7 @@ struct StudioQuietButtonStyle: ButtonStyle {
                 .padding(.horizontal,compact ? 8 : 12)
                 .padding(.vertical,compact ? 5 : 8)
                 .frame(minHeight:compact ? 28 : 34)
-                .background(Color.primary.opacity(configuration.isPressed ? 0.16 : (hovered && enabled ? 0.095 : 0.045)),in:Capsule())
+                .background((tone.isCustom ? tone.accent(scheme):Color.primary).opacity(configuration.isPressed ? 0.16 : (hovered && enabled ? 0.095 : (tone.isCustom ? 0.055:0.045))),in:Capsule())
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.06),lineWidth:0.5))
                 .opacity(enabled ? 1:0.45)
                 .contentShape(Capsule())

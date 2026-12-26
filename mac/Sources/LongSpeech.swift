@@ -61,10 +61,12 @@ enum LongSpeech {
     /// completed/total progress starts at (0,n); final (n,n) is emitted once the WAV is ready.
     /// With a short input, the original engine file is returned directly.
     static func synthesize(text: String, version: String, profile: CustomVoiceProfile?,
+                           warmProducer:(@Sendable (String)async throws->URL)?=nil,
                            onProgress: @escaping @Sendable (Int, Int) -> Void) async throws -> URL {
         let outputDirectory = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("VirtualChatVoice/outputs", isDirectory: true)
         return try await synthesize(text: text, outputDirectory: outputDirectory, onProgress: onProgress) { text in
+            if let warmProducer{return try await warmProducer(text)}
             if version == "custom" {
                 guard let profile else { throw Failure("请先设置自定义声库。") }
                 return try await CustomVoice.synthesize(text: text, profile: profile)

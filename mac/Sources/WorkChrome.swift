@@ -232,6 +232,28 @@ enum WorkSearchEngine:String,CaseIterable,Identifiable {
         }
         return raw
     }
+    func voiceSearchLinks() async throws->[VoiceSearchLink]{
+        _=try await page()
+        let expr=#"""
+        (()=>Array.from(document.querySelectorAll('#b_results .b_algo h2 a[href],a.result__a[href],.result__title a[href]')).slice(0,30).map(e=>({title:(e.innerText||e.title||'').trim().slice(0,180),url:e.href})))()
+        """#
+        guard let raw=try await evaluate(expr) as? [[String:Any]] else{return []}
+        return VoiceDiscoveryRules.unique(raw.compactMap{row in
+            guard let t=row["title"] as? String,let u=row["url"] as? String else{return nil}
+            return VoiceSearchLink(title:t,url:linkDestination(u))
+        })
+    }
+    func voiceDownloadLinks() async throws->[VoiceSearchLink]{
+        _=try await page()
+        let expr=#"""
+        (()=>Array.from(document.querySelectorAll('a[href]')).slice(0,500).map(e=>({title:(e.innerText||e.title||e.getAttribute('aria-label')||'').trim().slice(0,180),url:e.href})))()
+        """#
+        guard let raw=try await evaluate(expr) as? [[String:Any]] else{return []}
+        return VoiceDiscoveryRules.unique(raw.compactMap{row in
+            guard let t=row["title"] as? String,let u=row["url"] as? String,let parsed=URL(string:u) else{return nil}
+            return VoiceSearchLink(title:t.isEmpty ? parsed.lastPathComponent:t,url:linkDestination(u))
+        }).filter(VoiceDiscoveryRules.direct)
+    }
     func elementSummary(elementID:String) throws -> String {
         guard let a=actions[elementID] else{throw ChromeIssue("元素已过期，请刷新摘要")}
         return "\(a.0) · \(a.3) · \(a.0=="link" ? linkDestination(a.1) : a.2)"

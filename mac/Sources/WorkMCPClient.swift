@@ -1,9 +1,13 @@
 import Foundation
 
+enum WorkMCPAuthMode:String,Codable,Sendable {case bearer,tencentDocs,amap,baidu,dingtalk}
+
 public struct WorkMCPConnection: Sendable {
     public let endpoint: String
     fileprivate let token: String
-    public init(endpoint: String, token: String = "") { self.endpoint = endpoint; self.token = token }
+    let authMode:WorkMCPAuthMode
+    public init(endpoint: String, token: String = "") { self.endpoint = endpoint; self.token = token;self.authMode = .bearer }
+    init(endpoint:String,token:String,authMode:WorkMCPAuthMode){self.endpoint=endpoint;self.token=token;self.authMode=authMode}
 }
 public struct WorkMCPTool: Sendable {
     public let name: String, description: String, inputSchemaJSON: String
@@ -28,6 +32,7 @@ private final class MCPRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
 
 public actor WorkMCPClient {
     private let url: URL, token: String, session: URLSession
+    private let authMode:WorkMCPAuthMode
     private var version: String?, sid: String?, busy = false
     private static let versions = ["2025-11-25","2025-06-18","2025-03-26"]
     private static let cap = 2 * 1024 * 1024
@@ -38,7 +43,19 @@ public actor WorkMCPClient {
               c.user == nil, c.password == nil, c.percentEncodedQuery == nil, c.fragment == nil,
               c.scheme?.lowercased() == "https" || (c.scheme?.lowercased() == "http" && ["localhost","127.0.0.1","[::1]","::1"].contains(host)),
               let u = c.url, connection.token.utf8.count <= 8192, connection.token.utf8.allSatisfy({$0 >= 33 && $0 <= 126}) else { throw MCPFailure.invalid }
-        url = u; token = connection.token
+        // Vendor-specific credentials may only be attached to the exact verified
+        // official host/path. Secret query parameters are reconstructed in memory.
+        switch connection.authMode {
+        case .bearer:break
+        case .tencentDocs:guard raw=="https://docs.qq.com/openapi/mcp" else{throw MCPFailure.invalid}
+        case .amap:guard raw=="https://mcp.amap.com/mcp" else{throw MCPFailure.invalid}
+        case .baidu:guard raw=="https://mcp.map.baidu.com/mcp" else{throw MCPFailure.invalid}
+        case .dingtalk:
+            let segments=c.path.split(separator:"/")
+            guard c.scheme=="https",c.host=="mcp-gw.dingtalk.com",c.port==nil,c.path==c.percentEncodedPath,segments.count==2,
+                  ["server","mserver"].contains(String(segments[0])),segments[1].utf8.allSatisfy({(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==95}) else{throw MCPFailure.invalid}
+        }
+        url = u; token = connection.token;authMode=connection.authMode
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpShouldSetCookies = false; cfg.httpCookieStorage = nil; cfg.urlCredentialStorage = nil; cfg.urlCache = nil
         cfg.timeoutIntervalForRequest = 20; cfg.timeoutIntervalForResource = 45
@@ -64,10 +81,23 @@ public actor WorkMCPClient {
         let id = UUID().uuidString
         var envelope:[String:Any] = ["jsonrpc":"2.0","method":method]
         if !notify { envelope["id"] = id }; if let params { envelope["params"] = params }
-        var req = URLRequest(url:url); req.httpMethod = "POST"; req.httpBody = try JSONSerialization.data(withJSONObject:envelope)
+        var target=url
+        if !token.isEmpty {
+            let parameter:String? = authMode == .amap || authMode == .dingtalk ? "key":(authMode == .baidu ? "ak":nil)
+            if let parameter {
+                guard var c=URLComponents(url:url,resolvingAgainstBaseURL:false) else{throw MCPFailure.invalid}
+                guard let encoded=token.addingPercentEncoding(withAllowedCharacters:CharacterSet(charactersIn:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) else{throw MCPFailure.invalid}
+                c.percentEncodedQuery=parameter+"="+encoded
+                guard let completed=c.url else{throw MCPFailure.invalid};target=completed
+            }
+        }
+        var req = URLRequest(url:target); req.httpMethod = "POST"; req.httpBody = try JSONSerialization.data(withJSONObject:envelope)
         req.setValue("application/json",forHTTPHeaderField:"Content-Type")
         req.setValue("application/json, text/event-stream",forHTTPHeaderField:"Accept")
-        if !token.isEmpty { req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization") }
+        if !token.isEmpty {
+            if authMode == .bearer {req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")}
+            else if authMode == .tencentDocs {req.setValue(token,forHTTPHeaderField:"Authorization")}
+        }
         if let sid { req.setValue(sid,forHTTPHeaderField:"Mcp-Session-Id") }
         if let version { req.setValue(version,forHTTPHeaderField:"MCP-Protocol-Version") }
         do {
@@ -114,7 +144,7 @@ public actor WorkMCPClient {
         if version != nil { return }
         sid = nil
         do {
-            let r = try await post("initialize",["protocolVersion":Self.versions[0],"capabilities":[:],"clientInfo":["name":"VirtualChatVoice","version":"1"]])
+            let r = try await post("initialize",["protocolVersion":Self.versions[0],"capabilities":[:],"clientInfo":["name":"VirtualChat","version":"2.3"]])
             guard let v = r["protocolVersion"] as? String, Self.versions.contains(v), let caps = r["capabilities"] as? [String:Any], caps["tools"] is [String:Any] else { throw MCPFailure.protocolError }
             version = v; _ = try await post("notifications/initialized",nil,notify:true)
         } catch { sid = nil; version = nil; throw error }
@@ -129,6 +159,7 @@ public actor WorkMCPClient {
             for row in rows {
                 guard let name = row["name"] as? String, !name.isEmpty, name.utf8.count <= 128, names.insert(name).inserted, let schema = row["inputSchema"] as? [String:Any], schema["type"] as? String == "object" else { throw MCPFailure.protocolError }
                 let schemaText = try json(schema), desc = row["description"] as? String ?? ""
+                guard token.isEmpty || ![schemaText,desc,name].contains(where:{$0.contains(token)}) else{throw MCPFailure.remote}
                 total += schemaText.utf8.count + desc.utf8.count; guard total <= Self.cap else { throw MCPFailure.limited }
                 list.append(.init(name:name,description:desc,inputSchemaJSON:schemaText,readOnlyHint:(row["annotations"] as? [String:Any])?["readOnlyHint"] as? Bool))
             }

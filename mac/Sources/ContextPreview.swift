@@ -66,7 +66,7 @@ struct ContextPreviewSnapshot:Equatable,Sendable {
         for message in messages {
             guard let role=ContextVisibleRow.Role(rawValue:message.role),
                   !message.content.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !message.attachments.isEmpty else{continue}
-            let len=ContextTextMeasure(message.content)
+            let len=ContextTextMeasure(message.requestText)
             if visibleIDs?.contains(message.id) ?? true {
                 dialogue=dialogue+len;visibleMessageCount+=1
                 rows.append(.init(id:message.id,role:role,length:len,attachmentCount:message.attachments.count))
@@ -89,36 +89,56 @@ struct ContextPreviewSnapshot:Equatable,Sendable {
     }
 }
 
-/// One compact Apple-style input-bar button; popover is a local inspection,
-/// does not ask the model to summarize or query its context capacity.
+/// Ring fill uses a clearly labeled, adjustable local visualization scale.
+/// It is not an advertised model capacity or a provider token counter.
+enum ContextRingScale {
+    static let choices=[8_192,32_768,65_536,131_072,200_000,262_144,1_048_576]
+    static let defaultValue=32_768
+    static func normalized(_ value:Int)->Int{choices.contains(value) ? value:defaultValue}
+    static func fraction(tokens:Int,reference:Int)->Double{
+        min(1,max(0,Double(tokens)/Double(normalized(reference))))
+    }
+}
+
+/// Compact Apple-style input-bar ring; the popover is local inspection only.
 struct ContextPreviewButton:View {
     let snapshot:ContextPreviewSnapshot
     @State private var open=false
+    @AppStorage("studio.contextRingReferenceTokens") private var reference=ContextRingScale.defaultValue
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var fraction:Double{ContextRingScale.fraction(tokens:snapshot.total.estimatedTokens,reference:reference)}
     var body:some View {
         Button {open.toggle()}label:{
-            HStack(spacing:5){
-                Image(systemName:"chart.bar.xaxis")
-                Text("≈"+snapshot.total.estimatedTokens.formatted()).monospacedDigit().lineLimit(1)
+            ZStack {
+                Circle().stroke(Color.secondary.opacity(0.24),lineWidth:2.5)
+                Circle().trim(from:0,to:fraction)
+                    .stroke(Color.accentColor,style:StrokeStyle(lineWidth:2.5,lineCap:.round))
+                    .rotationEffect(.degrees(-90))
+                    .opacity(fraction == 0 ? 0:1)
+                    .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:fraction)
             }
-            .font(.caption.weight(.medium)).padding(.horizontal,8).padding(.vertical,5)
-            .background(.quaternary,in:Capsule()).foregroundStyle(.secondary)
+            .frame(width:16,height:16)
+            .frame(width:30,height:26)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("预览当前上下文文本长度")
-        .accessibilityLabel("上下文预览，估算 \(snapshot.total.estimatedTokens) 个 token")
+        .help("上下文预览 · 参考刻度")
+        .accessibilityLabel("上下文预览")
+        .accessibilityValue(Text("≈"+snapshot.total.estimatedTokens.formatted()+" / "+ContextRingScale.normalized(reference).formatted()+" token"))
         .popover(isPresented:$open,arrowEdge:.bottom) {
-            ContextPreviewPanel(snapshot:snapshot)
+            ContextPreviewPanel(snapshot:snapshot,reference:$reference)
         }
     }
 }
 
 struct ContextPreviewPanel:View {
     let snapshot:ContextPreviewSnapshot
+    @Binding var reference:Int
     private var total:ContextTextMeasure{snapshot.total}
     var body:some View {
         VStack(alignment:.leading,spacing:14){
             HStack{
-                Image(systemName:"chart.bar.xaxis").font(.title2).foregroundStyle(.tint)
+                Image(systemName:"circle.dotted.circle").font(.title2).foregroundStyle(.tint)
                 Text("上下文预览").font(.title3.weight(.semibold))
                 Spacer()
                 Text("本地估算").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -128,6 +148,15 @@ struct ContextPreviewPanel:View {
                 metric("文本字符",total.characters.formatted())
                 metric("文本 UTF-8",byteCount(total.utf8Bytes))
             }
+            HStack {
+                Text("环形进度参考刻度").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Picker("环形进度参考刻度",selection:Binding(get:{ContextRingScale.normalized(reference)},set:{reference=$0})) {
+                    ForEach(ContextRingScale.choices,id:\.self){value in Text(value.formatted()+" token").tag(value)}
+                }.labelsHidden().controlSize(.small).frame(width:130)
+            }
+            Text("参考刻度只用于环形显示，不代表模型实际上下文上限。")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if snapshot.applicationPrompt==nil{
                 Label("本轮提示词尚未生成，以上是已知文本的合计。",systemImage:"info.circle")
                     .font(.caption).foregroundStyle(.secondary)

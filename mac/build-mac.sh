@@ -16,14 +16,14 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>zh-Hant</string><string>en</string><string>ja</string><string>fr</string><string>ko</string><string>de</string></array>
-<key>CFBundleShortVersionString</key><string>2.2.0</string>
-<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleShortVersionString</key><string>2.5.1</string>
+<key>CFBundleVersion</key><string>23</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>你主动点击语音输入时访问麦克风，仅用于本机转写，不保存录音或自动发送。</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>仅在你主动语音输入时使用本机中文语音识别，不上传录音或自动发送。</string>
 <key>CFBundleIconFile</key><string>VirtualChat.icns</string>
-<key>NSHumanReadableCopyright</key><string>个人同人 AI 陪聊工具，独立应用</string>
+<key>NSHumanReadableCopyright</key><string>AI 陪聊工具，独立应用</string>
 </dict></plist>
 PLIST
 /usr/bin/ditto "$ROOT/Resources" "$APP/Contents/Resources"

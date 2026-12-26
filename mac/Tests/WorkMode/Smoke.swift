@@ -1,4 +1,23 @@
 import Foundation
+@MainActor private final class AppSelectionFixture:WorkComputerBackend {
+    let app=WorkAppTarget(id:22222,name:"Fixture Calculator",bundleID:"com.apple.calculator",launchedAt:Date(timeIntervalSince1970:10))
+    var trusted=true,captures=0
+    func requestPermission(){fatalError("model must never request system permission")}
+    func runningApps()->[WorkAppTarget]{[app]}
+    func capture(_ target:WorkAppTarget)throws->[WorkAXRecord]{
+        precondition(target==app);captures+=1
+        return [.init(id:"fixture",depth:0,info:.init(role:"AXStaticText",subrole:"",title:"Fixture result",detail:"",identifier:"",value:"4",enabled:true,valueSettable:false,pressable:false))]
+    }
+    func current(_ target:WorkAppTarget,id:String)throws->WorkAXInfo{fatalError("unexpected element operation")}
+    func press(_ target:WorkAppTarget,id:String,expected:WorkAXInfo)throws{fatalError("unexpected press")}
+    func setText(_ target:WorkAppTarget,id:String,text:String,expected:WorkAXInfo)throws{fatalError("unexpected text")}
+    func invalidate(){}
+}
+private final class SleepAssertionFixture:IdleSleepBackend {
+    var acquisitions=0,releases:[UInt32]=[]
+    func acquire()->UInt32?{acquisitions+=1;return UInt32(acquisitions)}
+    func release(_ id:UInt32){releases.append(id)}
+}
 @main struct Smoke {
     @MainActor static func main() async throws {
         let base=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
@@ -9,11 +28,13 @@ import Foundation
         let suite="virtualchat.work.fixture."+UUID().uuidString
         let defaults=UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
+        let ax=AppSelectionFixture()
+        let computer=WorkComputer(backend:ax)
         var request=0
         var notified:[StudioNotificationEvent]=[]
         let helper=URL(fileURLWithPath:CommandLine.arguments[2])
         let backup=privateData.appendingPathComponent("recovery")
-        let model=WorkModeModel(archiveURL:privateData.appendingPathComponent("chat.json"),personaURL:privateData.appendingPathComponent("persona.json"),sessionDefaults:defaults,notifyWork:{event,_ in notified.append(event)},fileFactory:{try SandboxedWorkFiles(root:$0,helper:helper,backup:backup)},provider:{ cfg,key,messages,prompt in
+        let model=WorkModeModel(archiveURL:privateData.appendingPathComponent("chat.json"),personaURL:privateData.appendingPathComponent("persona.json"),sessionDefaults:defaults,notifyWork:{event,_ in notified.append(event)},computer:computer,fileFactory:{try SandboxedWorkFiles(root:$0,helper:helper,backup:backup)},provider:{ cfg,key,messages,prompt in
             precondition(cfg.model=="mock" && key.isEmpty && prompt.contains("list_files"))
             request+=1
             switch request {
@@ -28,6 +49,18 @@ import Foundation
             case 9:
                 precondition(messages.last?.content.contains("COMMAND CHECK PASSED")==true)
                 return #"{"type":"final","text":"命令验证完成"}"#
+            case 10:return #"{"type":"tool","name":"computer_select","bundleID":"com.apple.calculator"}"#
+            case 11:
+                precondition(messages.last?.content.contains("com.apple.calculator")==true)
+                return #"{"type":"tool","name":"computer_snapshot"}"#
+            case 12:
+                precondition(messages.last?.content.contains("Fixture result")==true)
+                return #"{"type":"final","text":"验证应用选择及快照完成"}"#
+            case 13:return #"{"type":"tool","name":"computer_select","bundleID":"com.apple.Terminal"}"#
+            case 14:
+                precondition(messages.last?.replyTo?.excerpt=="不允许的应用")
+                precondition(messages.last?.requestText.contains("不允许的应用")==true)
+                return #"{"type":"final","text":"引用确认"}"#
             default:fatalError("unexpected request")
             }
         })
@@ -46,7 +79,7 @@ import Foundation
         model.newSession();model.setPermission(.autoWorkspace);model.draft="自动创建";model.start(settings:cfg,originalPersona:"温和",testKey:"")
         await until{!model.running};precondition(model.messages.last?.content=="自动完成")
         precondition(FileManager.default.fileExists(atPath:project.appendingPathComponent("auto.txt").path))
-        model.newSession();model.draft="读取并发送";model.start(settings:cfg,originalPersona:"温和",testKey:"")
+        model.newSession();model.setPermission(.autoWorkspace);model.draft="读取并发送";model.start(settings:cfg,originalPersona:"温和",testKey:"")
         await until{model.pendingApprovalTitle=="确认发送工具结果"};precondition(request==6)
         model.approve(model.pendingApprovalID!);await until{!model.running};precondition(request==7)
         model.setWorkspace(project);precondition(model.permission == .confirmEach)
@@ -55,6 +88,24 @@ import Foundation
         await until{model.pendingApprovalTitle=="运行受限命令"}
         model.approve(model.pendingApprovalID!);await until{model.pendingApprovalTitle=="确认发送运行结果"};precondition(request==8)
         model.approve(model.pendingApprovalID!);await until{!model.running};precondition(model.messages.last?.content=="命令验证完成")
+        // The model autonomously proposes the target. Even autoWorkspace does not bypass approval.
+        model.newSession();model.setPermission(.autoWorkspace);model.draft="使用计算器";model.start(settings:cfg,originalPersona:"温和",testKey:"")
+        await until{model.pendingApprovalTitle=="选择目标应用"};precondition(computer.selected==nil && ax.captures==0)
+        model.approve(model.pendingApprovalID!);await until{model.pendingApprovalTitle=="读取应用的可访问性控件"}
+        precondition(computer.selected==ax.app && ax.captures==0)
+        model.approve(model.pendingApprovalID!);await until{model.pendingApprovalTitle=="确认发送工具结果"}
+        precondition(ax.captures==1 && request==11)
+        model.approve(model.pendingApprovalID!);await until{!model.running};precondition(request==12)
+        model.newSession();model.draft="不允许的应用";model.start(settings:cfg,originalPersona:"温和",testKey:"")
+        await until{!model.running};precondition(computer.selected==nil && ax.captures==1 && model.pendingApprovalID==nil)
+        print("PASS autonomous allowlisted app proposal still requires target, snapshot and transmission approval; forbidden target rejected")
+        let prior=model.sessionID!,target=model.messages.last!
+        model.setReply(target);precondition(model.replyDraft?.targetID==target.id)
+        model.newSession();precondition(model.replyDraft==nil)
+        model.selectSession(prior);precondition(model.replyDraft?.targetID==target.id)
+        model.draft="补充说明";model.start(settings:cfg,originalPersona:"温和",testKey:"")
+        await until{!model.running};precondition(model.replyDraft==nil && model.messages.dropLast().last?.replyTo?.targetID==target.id)
+        print("PASS work quote target scoped to session, propagated into model payload and persisted in sent message")
         precondition(notified.contains(.workProgress) && notified.contains(.workComplete) && notified.contains(.workNeedsAttention))
         // Default/project switching uses an isolated home fixture, never actual workspace data.
         let testHome=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("VirtualChatWorkspaceSwitchTest-"+UUID().uuidString)
@@ -69,6 +120,32 @@ import Foundation
         try defaultSettings.setLocation(custom)
         model2.refreshDefaultWorkspace();precondition(!model2.usingDefaultWorkspace)
         model2.clearWorkspace();precondition(model2.usingDefaultWorkspace && model2.workspace?.path==custom.path && model2.permission == .confirmEach)
+        model2.updateDefaultPermission(.readOnly);precondition(model2.defaultPermission == .readOnly && model2.permission == .readOnly)
+        model2.setWorkspace(project);precondition(model2.permission == .readOnly)
+        model2.updateDefaultPermission(.autoWorkspace);precondition(model2.defaultPermission == .readOnly)
+        let scope=DefaultAgentPermission.scope(model2.workspace)!
+        model2.updateDefaultPermission(.autoWorkspace,approvedScope:scope);precondition(model2.defaultAutoApplies && model2.permission == .autoWorkspace)
+        model2.setWorkspace(custom);precondition(model2.permission == .confirmEach && !model2.defaultAutoApplies)
+        model2.setWorkspace(project);precondition(model2.permission == .autoWorkspace)
+        model2.updateDefaultPermission(.confirmEach);precondition(model2.permission == .confirmEach)
+        print("PASS default permission persists and auto authorization never expands to another scope")
+        let profile=PersonalProfile(nickname:"虚构昵称",preferredAddress:"朋友",introduction:"虚构简介",interests:"音乐",useInCompanion:false)
+        precondition(profile.promptFragment==nil)
+        var allowedProfile=profile;allowedProfile.useInCompanion=true
+        precondition(allowedProfile.promptFragment?.contains("虚构昵称")==true)
+        let profileData=try JSONEncoder().encode(allowedProfile);precondition(PersonalProfile.from(profileData)==allowedProfile)
+        let textFile=try DefaultFileOpener.file(root:project,relative:"test.py",listed:["test.py"])
+        precondition(textFile.lastPathComponent=="test.py")
+        do{_=try DefaultFileOpener.file(root:project,relative:"../test.py",listed:["test.py"]);fatalError("path traversal accepted")}catch{}
+        let link=project.appendingPathComponent("link.py");try FileManager.default.createSymbolicLink(at:link,withDestinationURL:textFile)
+        do{_=try DefaultFileOpener.file(root:project,relative:"link.py",listed:["link.py"]);fatalError("symbolic link accepted")}catch{}
+        do{_=try DefaultFileOpener.file(root:project,relative:"test.py",listed:[]);fatalError("unlisted file accepted")}catch{}
+        let sleeper=SleepAssertionFixture();let sleep=IdleSleepPrevention(backend:sleeper)
+        sleep.update(enabled:false,active:true);precondition(sleeper.acquisitions==0)
+        sleep.update(enabled:true,active:true);sleep.update(enabled:true,active:true);precondition(sleeper.acquisitions==1 && sleeper.releases.isEmpty)
+        sleep.update(enabled:true,active:false);precondition(sleeper.releases==[1])
+        sleep.update(enabled:true,active:true);sleep.update(enabled:false,active:true);precondition(sleeper.releases==[1,2])
+        print("PASS profile opt-in, safe external document paths, and idle sleep assertion lifecycle (mock backend)")
         print("PASS default/explicit project switch and injected notification events")
         print("PASS read-only, confirm-each, scoped automatic files, private data approval, folder resets permissions and approved command results")
 

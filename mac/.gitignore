@@ -35,3 +35,8 @@ WorkPrivate/
 ComposerDrafts/
 package.sha256
 /Tests/Voice/smoke
+
+*.pyc
+*.flac
+*.m4a
+*.safetensors

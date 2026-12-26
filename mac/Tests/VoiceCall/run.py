@@ -22,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200);self.send_header('Content-Length',str(len(payload)));self.end_headers();self.wfile.write(payload)
 with tempfile.TemporaryDirectory() as tmp:
     binary=pathlib.Path(tmp)/'calltest'
-    source=['APICredentialFiles.swift','ChatAPI.swift','CustomVoice.swift','VoiceEngine.swift','LongSpeech.swift','VoiceCallCore.swift','ModernCallSpeech.swift','CallVoiceSession.swift','StudioNotifications.swift']
+    source=['APICredentialFiles.swift','ChatAPI.swift','CustomVoice.swift','VoiceEngine.swift','LongSpeech.swift','VoiceCallCore.swift','ModernCallSpeech.swift','CallVoiceSession.swift','LocalSystemSpeechWriter.swift','StudioNotifications.swift']
     subprocess.run(['xcrun','swiftc',*map(lambda f:str(root/'Sources'/f),source),str(root/'Tests/VoiceCall/Smoke.swift'),'-o',str(binary)],check=True)
     with HTTPServer(('127.0.0.1',0),Handler) as server:
         t=threading.Thread(target=server.serve_forever,daemon=True);t.start()

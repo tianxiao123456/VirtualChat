@@ -1,6 +1,6 @@
 # VirtualChat (macOS)
 
-VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.2.0 public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
+VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.5.1 public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
 
 ## Build
 
@@ -17,6 +17,15 @@ VirtualChat is a native SwiftUI desktop client for configurable AI conversations
 - Workspace features provide restricted file operations, optional sandbox execution, a local editor, and a separately isolated browser. Review and authorize access to a workspace or tools. macOS accessibility/microphone/speech permissions are controlled by the user.
 - Optional standalone browser installation: `bash Tests/WorkChrome/install-lightweight-runtime.sh`. This downloads a pinned official Chrome for Testing headless shell only when you explicitly run it. See `Tests/WorkChrome/RUNTIME.md`; check upstream updates before distribution.
 - Monaco Editor is distributed under its included MIT license and third-party notices in `Resources/MonacoOffline/`. Other optional runtimes (Chrome, Blender, GPT-SoVITS, etc.) are not distributed here and are governed by their upstream licenses. The app does not represent or reproduce any real VTuber or character.
+
+## Recent updates (2.3–2.5.1)
+
+- Message-specific replies, read receipts, compact hover actions and message-specific voice replay, WAV export and speed controls.
+- Separate Extensions (MCP plugins and local skill descriptions), permission controls, read-only Git review and adjacent workspace file previews.
+- Voice search for compatible GPT-SoVITS and RVC models, verified public source links and user-confirmed import. Custom voices require authorized compatible weights; RVC uses system speech as its base.
+- Faster local speech: persistent and prewarmed workers, CPU-thread tuning, native system speech for RVC and short-clause prefetch for voice calls. Latency depends on hardware, model and warm-up; network and recognition time are separate.
+- Native Apple-style appearance by default, optional custom accent palette with light/dark adaptation, background color matching and one-click restoration.
+- Additional mock and local regression tests for these features.
 
 ## Validation
 
