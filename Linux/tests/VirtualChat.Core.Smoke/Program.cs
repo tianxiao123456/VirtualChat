@@ -1,0 +1,38 @@
+using System.Net;
+using System.Text.Json;
+using VirtualChat.Core;
+
+var passes=0;
+void Check(bool ok,string name){if(!ok)throw new Exception("FAIL "+name);passes++;Console.WriteLine("PASS "+name);}
+void Reject(Action action,string name){try{action();}catch(Exception e)when(e is ArgumentException or InvalidDataException or InvalidOperationException or IOException){passes++;Console.WriteLine("PASS "+name);return;}throw new Exception("FAIL "+name);}
+Check(ApiPolicy.Endpoint("https://api.openai.com/v1/").AbsoluteUri=="https://api.openai.com/v1/chat/completions","endpoint normalize");
+Check(ApiPolicy.Endpoint("http://127.0.0.1:11434/v1").Port==11434,"localhost");
+Check(ApiPolicy.IsNativeAnthropic(ApiPolicy.Endpoint("https://api.anthropic.com/v1")),"native Anthropic");
+foreach(var bad in new[]{"http://example.com/v1","https://user:secret@example.com/","https://example.com/?key=x","https://example.com/#x","https://example.com/../v1","https://example.com/%2e%2e","http://127.1:8080"})Reject(()=>ApiPolicy.Endpoint(bad),"reject endpoint");
+Check(ApiPolicy.AutomaticCallModel("glm-5.3",["glm-5.3-flash","glm-5.3-flashx-legal","tts-flash"])=="glm-5.3-flash","Flash preference");
+Check(ApiPolicy.AutomaticCallModel("custom-model",["gemini-3-flash-preview"])=="gemini-3-flash-preview","detected preview fallback");
+Check(ApiPolicy.AutomaticCallModel("glm-5.3-flash",["glm-5.3-flash","glm-5.3-flashx"])=="glm-5.3-flash","preserve configured Flash");
+Check(ApiPolicy.AutomaticCallModel("manual",[])=="manual","never invent model");
+Check(ApiPolicy.FlashOptions(ApiPolicy.Endpoint("https://open.bigmodel.cn/api/paas/v4"),"glm-5.3-flash")?["reasoning_effort"].ToString()=="low","GLM low");
+Check(ApiPolicy.FlashOptions(ApiPolicy.Endpoint("https://example.com/v1"),"glm-5.3-flash")==null,"unknown host safe");
+var a=ApiPolicy.Scope("https://example.com/v1","first");var b=ApiPolicy.Scope("https://example.com/v1","second");
+var choice=new ApiPolicy.CallChoice(a,"one","one");Check(choice.CanConfirm(a,"auto",false)&&!choice.CanConfirm(b,"auto",false)&&!choice.CanConfirm(a,"auto",true),"manual confirmation and account isolation");
+var empty=SavedConversation.Empty();var messages=Enumerable.Range(0,7).SelectMany(i=>new[]{ChatMessage.Create("user",i==2?"API Key credential-example":"记住：偏好短回复"+i),ChatMessage.Create("assistant","好的")}).ToArray();
+var c=ConversationMemory.Compact(empty with{Messages=messages});Check(ConversationMemory.Latest(c)?.Through==14,"seven-turn checkpoint");Check(!ConversationMemory.Latest(c)!.Summary.Contains("credential-example"),"credential excerpt redaction");Check(ConversationMemory.Context(c).Messages.Count==0,"checkpoint context exactly consumed");
+var archive=new ConversationArchive(1,c.Id,[c]);var round=ArchiveCodec.Decode(ArchiveCodec.Encode(archive));Check(round.Conversations[0].Messages.Count==14&&round.SelectedId==c.Id,"Swift date archive roundtrip");
+var attach=new ChatAttachment(Guid.NewGuid(),"fixture.txt","text","text/plain","fixture body",null);
+var reply=ReplyReference.Create(messages[1]);var am=new ChatMessage(Guid.NewGuid(),"user","reply fixture",[attach],reply);
+var ac=empty with{Messages=[am]};var ar=ArchiveCodec.Decode(ArchiveCodec.Encode(new(1,ac.Id,[ac])));
+Check(ar.Conversations[0].Messages[0].Attachments.Count==1&&ar.Conversations[0].Messages[0].ReplyTo?.TargetId==reply.TargetId,"attachment and reply archive roundtrip");
+Reject(()=>ChatAttachment.Validate([attach with{DisplayName="../fixture.txt"}]),"attachment path rejected");
+Check(am.RequestText().Contains("引用仅作上下文"),"reply contextualized as untrusted quote");
+var temp=Path.Combine(Path.GetTempPath(),"virtualchat-core-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);
+try{var file=Path.Combine(temp,"conversations.json");var store=new ConversationStore(file);var id=store.Selected.Id;Check(store.Create()==id,"empty draft reuse");store.UpdateMessages(id,messages);store.CompactMemory(id);store.Rename(id,"测试标题");var id2=store.Create();Check(id2!=id&&store.Search("测试标题").Any(x=>x.Id==id),"archive new and search");Reject(()=>store.Remove(id,false),"deletion confirmation");File.AppendAllText(file," ");try{store.Rename(id,"Do not overwrite");throw new Exception("FAIL external change");}catch(IOException){passes++;Console.WriteLine("PASS external file changes preserved");}}finally{Directory.Delete(temp,true);}
+var counts=new CallTimingCounts();counts.Dispatched(CallOrigin.Spoken);counts.Dispatched(CallOrigin.Spoken);counts.Dispatched(CallOrigin.Typed);counts.Started(new(CallOrigin.Spoken,null,false,500,250,350,600,1500));counts.Started(new(CallOrigin.Typed,null,false,null,200,350,600,900));Check(counts.SpokenAttempts==2&&counts.WithinTwoSeconds==1&&counts.NoPlaybackStart==1,"latency denominator excludes typed and includes failed");
+using(var api=new StreamingChat(new FixtureHandler())){var output=new List<string>();await foreach(var s in api.Reply(new("https://example.com/v1","stub"),"",[ChatMessage.Create("user","hello")],"test",true))output.Add(s);Check(string.Concat(output)=="你好。","SSE visible output only");}
+Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
+sealed class FixtureHandler:HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken token)
+    {return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"ignore\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"你好。\"}}]}\n\ndata: [DONE]\n\n",System.Text.Encoding.UTF8,"text/event-stream")});}
+}

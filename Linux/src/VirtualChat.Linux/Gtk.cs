@@ -1,0 +1,40 @@
+using System.Runtime.InteropServices;
+namespace VirtualChat.Linux;
+internal static class Gtk
+{
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Signal(nint widget,nint data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int Idle(nint data);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern int gtk_init_check(nint argc,nint argv);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_window_new(int type);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_window_set_title(nint window,string title);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_window_set_default_size(nint window,int width,int height);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_box_new(int orientation,int spacing);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_container_set_border_width(nint widget,uint width);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_container_add(nint container,nint widget);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_box_pack_start(nint box,nint widget,int expand,int fill,uint padding);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_label_new(string text);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_label_set_text(nint label,string text);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_combo_box_text_new();
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_combo_box_text_remove_all(nint combo);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_combo_box_text_append(nint combo,string id,string label);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern int gtk_combo_box_set_active_id(nint combo,string id);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_combo_box_get_active_id(nint combo);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_scrolled_window_new(nint h,nint v);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_text_view_new();
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_text_view_set_editable(nint view,int editable);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_text_view_set_wrap_mode(nint view,int mode);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_text_view_get_buffer(nint view);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_text_buffer_set_text(nint buffer,string text,int length);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_entry_new();
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_entry_set_placeholder_text(nint entry,string text);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_entry_get_text(nint entry);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_entry_set_text(nint entry,string text);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_button_new_with_label(string label);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_button_clicked(nint button);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_widget_show_all(nint widget);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_widget_destroy(nint widget);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_main();
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_main_quit();
+    [DllImport("libgobject-2.0.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nuint g_signal_connect_data(nint obj,string name,Signal callback,nint data,nint destroy,int flags);
+    [DllImport("libglib-2.0.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern uint g_idle_add(Idle fn,nint data);
+}
