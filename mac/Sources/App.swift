@@ -28,7 +28,7 @@ private enum Persona {
     @StateObject private var persistentCall=VoiceCallModel()
     @StateObject private var callBall=CallFloatingBallController()
     @State private var selectedTab:StudioTab? = .chat
-    init(){KeyStore.recordLegacyDestinationIfNeeded()}
+    init(){KeyStore.recordLegacyDestinationIfNeeded(); _ = TokenLedger.shared}
     var body: some Scene {
         Window("VirtualChat", id: "studio") { StudioView(call:persistentCall,tab:$selectedTab,callBall:callBall) }
             .defaultSize(width: 1000, height: 720)
@@ -450,7 +450,7 @@ private enum Persona {
         job=Task { [weak self] in
             guard let self else { return }
             do {
-                let answer=try await ChatAPI.reply(settings:settings,apiKey:key,messages:context.messages,persona:persona,conversationMemory:context.memory,userMemory:approvedMemory)
+                let answer=try await ChatAPI.reply(settings:settings,apiKey:key,messages:context.messages,persona:persona,conversationMemory:context.memory,userMemory:approvedMemory,feature:.regenerate)
                 guard active == id,!Task.isCancelled else { return }
                 let msg=ChatMessage(role:"assistant",content:answer)
                 let replaced=history[history.count-1].id
@@ -744,9 +744,16 @@ private struct StudioView: View {
                     if !installError.isEmpty {
                         Text(installError).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                     }
-                    Button { showSettings() } label: { Label("设置", systemImage: "gearshape") }
-                        .buttonStyle(.plain).disabled(locked).keyboardShortcut(current == .call || current == .extensions ? shortcuts.keyboard(.settings):nil).help(shortcuts.hint("打开设置",.settings))
-                        .padding(.top, 4)
+                    HStack(spacing: 4) {
+                        Button { showSettings() } label: { Label("设置", systemImage: "gearshape") }
+                            .buttonStyle(.plain).disabled(locked)
+                            .keyboardShortcut(current == .call || current == .extensions ? shortcuts.keyboard(.settings) : nil)
+                            .help(shortcuts.hint("打开设置",.settings))
+                        Spacer(minLength: 0)
+                        SidebarUsageButton(ledger: .shared, canOpenSettings: !locked && !work.running) {
+                            showSettings(.usage)
+                        }
+                    }.padding(.top, 4)
                     Text("独立 AI 伙伴").font(.caption2).foregroundStyle(.secondary)
                 }.padding(16)
             }.background(activeTone.surface(scheme,.sidebar)).navigationSplitViewColumnWidth(min: 196, ideal: 218, max: 260)
@@ -1346,6 +1353,8 @@ private struct SettingsCard: View {
     }
     @ViewBuilder private var settingsContent: some View {
         switch section {
+        case .usage:
+            TokenUsageSettings(ledger: .shared)
         case .connection:
             Section("AI 服务") {
                 TextField("Base URL", text: Binding(get:{base},set:{new in if APIExtras.credentialDestinationChanged(from:base,to:new) { key=""; modelID="" }; base=new}), prompt: Text("https://api.openai.com/v1"))

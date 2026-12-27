@@ -53,6 +53,20 @@ private actor Capture {
         let nativeURL = try ChatAPI.endpoint("https://api.anthropic.com/v1")
         precondition(ChatAPI.isNativeAnthropic(nativeURL))
 
+        final class Reports: @unchecked Sendable {
+            let lock = NSLock()
+            private var totals: [Int] = []
+            func add(_ report: UsageReport) {
+                precondition(report.feature == .call)
+                lock.withLock { totals.append(report.total ?? -1) }
+            }
+            var values: [Int] { lock.withLock { totals } }
+        }
+        let reports = Reports()
+        let observer = NotificationCenter.default.addObserver(forName: UsageReport.notification, object: nil, queue: nil) {
+            if let report = $0.object as? UsageReport { reports.add(report) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
         let incremental = Capture()
         let answer = try await call("incremental", capture: incremental)
         let chunks = await incremental.chunks
@@ -70,6 +84,8 @@ private actor Capture {
         let n = try await call("normal-json", capture: nonStreaming)
         let nj = await nonStreaming.joined
         precondition(n == "普通 JSON 回复。" && nj == n)
+        precondition(reports.values == [31, 45, -1], "Expected one usage report per accepted request")
+        print("PASS duplicate SSE totals, non-stream fallback and unreported usage")
         print("PASS one explicit pretoken nonstream fallback; successful JSON without a second request")
 
         let noDone = Capture()

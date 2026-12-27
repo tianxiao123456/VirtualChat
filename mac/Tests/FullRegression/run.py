@@ -29,7 +29,7 @@ scripts=[
 # Compiled against the actual source module instead of re-compiling it for every
 # single fixture. Individual tests that have their own types use original path.
 standalone = {
-'Composer/Smoke.swift':[], 'APIProfiles/main.swift':[], 'AppLanguage/Smoke.swift':[],
+'TokenUsage/Smoke.swift':[], 'Composer/Smoke.swift':[], 'APIProfiles/main.swift':[], 'AppLanguage/Smoke.swift':[],
 'Appearance/ClockTests.swift':[], 'AttachmentControls/Smoke.swift':[],
 'CallLatency/Smoke.swift':[], 'CustomMark/Smoke.swift':[], 'DefaultWorkspace/Smoke.swift':[],
 'FirstRunGate/Smoke.swift':[], 'LocalDraftCache/main.swift':[],

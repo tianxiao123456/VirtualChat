@@ -72,7 +72,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": {"param": "stream", "code": "unsupported_parameter",
                                           "message": "streaming is not supported"}}, status=400)
             else:
-                self.send_json({"choices": [{"message": {"content": "兼容回复。"}}]})
+                self.send_json({"choices": [{"message": {"content": "兼容回复。"}}], "usage": {"total_tokens": 45}})
             return
         assert stream is True
         if route == "normal-json":
@@ -118,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.write_frame(frame("你"), fragment=True)
                 time.sleep(1.25)
                 self.write_frame(frame("好！") + frame("下一句。"), fragment=True)
-                self.write_frame(frame(finish="stop") + "data: [DONE]\r\n\r\n")
+                self.write_frame(frame(finish="stop") + 'data: {"choices":[],"usage":{"total_tokens":31}}\n\ndata: {"choices":[],"usage":{"total_tokens":31}}\n\ndata: [DONE]\n\n')
             elif route == "finish-eof":
                 self.write_frame(frame("已完成。") + frame(finish="stop"))
             elif route == "sse-error":

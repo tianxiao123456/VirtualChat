@@ -47,11 +47,11 @@ internal static class Desktop
         if (!initialized && !Init()) return 2;
         var window = Gtk.gtk_window_new(0);
         Gtk.gtk_window_set_title(window,"VirtualChat · Linux");
-        Gtk.gtk_window_set_default_size(window,760,560);
+        Gtk.gtk_window_set_default_size(window,900,560);
         Style(window);
-        var column = Gtk.gtk_box_new(1,10);
-        Gtk.gtk_container_set_border_width(column,18);
-        Gtk.gtk_container_add(window,column);
+        var root = Gtk.gtk_box_new(0,18);
+        Gtk.gtk_container_set_border_width(root,18);
+        Gtk.gtk_container_add(window,root);
         static nint Pack(nint box, nint widget, bool grow=false)
         {
             Gtk.gtk_box_pack_start(box,widget,grow?1:0,grow?1:0,0);
@@ -68,14 +68,27 @@ internal static class Desktop
         static bool Checked(nint widget) => Gtk.gtk_toggle_button_get_active(widget) != 0;
         static void Visible(nint widget, bool visible) => Gtk.gtk_widget_set_visible(widget,visible ? 1 : 0);
 
+        var sidebar = Pack(root,Gtk.gtk_box_new(1,8));
+        var column = Pack(root,Gtk.gtk_box_new(1,10),true);
         var header = Pack(column,Gtk.gtk_box_new(0,8));
-        var mode = Pack(header,Gtk.gtk_combo_box_text_new());
+        var mode = Pack(sidebar,Gtk.gtk_combo_box_text_new());
         Gtk.gtk_combo_box_text_append(mode,"chat","陪聊");
         Gtk.gtk_combo_box_text_append(mode,"work","工作区");
         Gtk.gtk_combo_box_set_active_id(mode,"chat");
         var select = Pack(header,Gtk.gtk_combo_box_text_new(),true);
-        var create = Button(header,"新建会话","新建本地会话");
-        var settings = Button(header,"设置","搜索设置");
+        var create = Button(sidebar,"新建会话","新建本地会话");
+        Pack(sidebar,Gtk.gtk_label_new(""),true);
+        var footer = Pack(sidebar,Gtk.gtk_box_new(0,6));
+        var settings = Button(footer,"设置","搜索设置");
+        Pack(footer,Gtk.gtk_label_new(""),true);
+        var badge = Button(footer,"","今日总用量");
+        var popover = Gtk.gtk_popover_new(badge);
+        Gtk.gtk_popover_set_position(popover,1); // GTK_POS_RIGHT
+        var details = Gtk.gtk_box_new(1,8);
+        Gtk.gtk_container_add(popover,details);
+        Gtk.gtk_container_set_border_width(details,14);
+        var totals = Pack(details,Gtk.gtk_label_new(""));
+        var showDetails = Button(details,"查看用量明细","在设置中查看用量统计");
         var panel = Pack(column,Gtk.gtk_box_new(1,6));
         var search = Pack(panel,Gtk.gtk_entry_new());
         Gtk.gtk_entry_set_placeholder_text(search,"搜索设置");
@@ -90,6 +103,24 @@ internal static class Desktop
         var wrap = Option("显示 · 自动换行","外观 wrap");
         var names = Option("显示 · 消息角色","头像 称呼 role");
         var enter = Option("输入 · 回车保存到本机","快捷键 Enter 发送");
+        var usageText = Pack(panel,Gtk.gtk_label_new(""));
+        options.Add(usageText,"用量统计 今日总用量 累积总用量 Token 消耗 API 服务商 模型 明细 usage");
+        var usagePath = Path.Combine(Path.GetDirectoryName(path)!,"token-usage-v1.json");
+        if (new FileInfo(usagePath).LinkTarget != null) throw new IOException("用量归档不能使用符号链接。");
+        var usage = new UsageLedger(usagePath);
+        void RefreshUsage()
+        {
+            var summary = usage.Read();
+            var today = summary.Today.Sum(r => r.Tokens);
+            string daily = $"今日总用量    {today:N0} Tokens";
+            string cumulative = $"累积总用量    {summary.Cumulative.Sum(r => r.Tokens):N0} Tokens";
+            Gtk.gtk_button_set_label(badge,$"▥  {today:N0}");
+            Gtk.gtk_label_set_text(totals,$"{daily}\n{cumulative}");
+            string notice = usage.StorageError ? "无法读取本地用量记录。" : "当前为本地模式，未连接 API。";
+            Gtk.gtk_label_set_text(usageText,$"{daily}\n{UsageSummary.Breakdown(summary.Today)}\n" +
+                $"{cumulative}\n{UsageSummary.Breakdown(summary.Cumulative)}\n{notice}");
+        }
+        RefreshUsage();
         var none = Pack(panel,Gtk.gtk_label_new("未找到设置"));
         var scroll = Pack(column,Gtk.gtk_scrolled_window_new(0,0),true);
         var view = Gtk.gtk_text_view_new();
@@ -183,7 +214,17 @@ internal static class Desktop
             if(!refreshing && Guid.TryParse(Marshal.PtrToStringUTF8(Gtk.gtk_combo_box_get_active_id(select)),out var id))
             { store.Select(id); Refresh(); }
         });
-        Bind(settings,"clicked",()=>Visible(panel,Gtk.gtk_widget_get_visible(panel)==0));
+        Bind(settings,"clicked",()=>{ RefreshUsage(); Visible(panel,Gtk.gtk_widget_get_visible(panel)==0); });
+        Bind(badge,"clicked",()=> {
+            RefreshUsage();
+            Gtk.gtk_widget_show_all(popover);
+            Gtk.gtk_popover_popup(popover);
+        });
+        Bind(showDetails,"clicked",()=> {
+            Gtk.gtk_popover_popdown(popover);
+            Visible(panel,true);
+            Gtk.gtk_entry_set_text(search,"用量");
+        });
         Bind(search,"changed",()=> {
             bool any=false;
             foreach(var (widget,keywords) in options)
@@ -222,7 +263,10 @@ internal static class Desktop
         {
             test=_=>{
                 try {
-                    Gtk.gtk_button_clicked(settings);
+                    Gtk.gtk_button_clicked(badge);
+                    Gtk.gtk_button_clicked(showDetails);
+                    if (Gtk.gtk_widget_get_visible(panel)==0 || Gtk.gtk_widget_get_visible(usageText)==0 ||
+                        Gtk.gtk_widget_get_visible(enter)!=0) throw new Exception("usage details");
                     Gtk.gtk_entry_set_text(search,"Enter");
                     if (Gtk.gtk_widget_get_visible(wrap)!=0 || Gtk.gtk_widget_get_visible(enter)==0) throw new Exception("settings filter");
                     Gtk.gtk_entry_set_text(entry,"GTK 合成测试");

@@ -5,7 +5,7 @@ enum SettingsGroup: String, CaseIterable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "通用", connection = "连接", appearance = "外观", tone = "界面色调", shortcuts = "快捷键", notifications = "通知"
+    case general = "通用", connection = "连接", usage = "用量统计", appearance = "外观", tone = "界面色调", shortcuts = "快捷键", notifications = "通知"
     case persona = "人设", profile = "个人资料", memory = "长期记忆"
     case voice = "声音与声库", synthesis = "语音合成服务", recognition = "语音识别", call = "语音通话"
     case workspace = "工作区", git = "Git", review = "代码审查"
@@ -13,7 +13,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var id: Self { self }
     var group: SettingsGroup {
         switch self {
-        case .general, .appearance, .tone, .shortcuts, .notifications, .connection: return .app
+        case .general, .appearance, .tone, .shortcuts, .notifications, .connection, .usage: return .app
         case .persona, .profile, .memory: return .chat
         case .voice, .synthesis, .recognition, .call: return .audio
         case .workspace, .git, .review: return .work
@@ -22,6 +22,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .usage: return "chart.bar.fill"
         case .general: return "gearshape"
         case .connection: return "link"
         case .appearance: return "paintbrush"
@@ -44,6 +45,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     // Index labels and aliases only. Never search account values, drafts or memory contents.
     private var keywords: [String] {
         switch self {
+        case .usage: return ["今日总用量","累积总用量","Token 消耗 服务商 API 使用量 统计 明细 usage tokens"]
         case .general: return ["显示语言","界面语言","电源","阻止自动休眠","资源占用","CPU RSS 内存 性能 language sleep"]
         case .connection: return ["AI 服务","Base URL","模型 ID","API Key","连接工具","服务商 密钥 地址 测试 获取模型 迁移 推理强度 账号 model endpoint"]
         case .appearance: return ["日夜模式","跟随系统","定时自动","时区","界面图标","背景","壁纸 深色 浅色 白天 黑夜 自定义 logo wallpaper dark"]

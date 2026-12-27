@@ -248,7 +248,9 @@ enum GoogleTTSClient {
     static func base64(_ a:Any?)throws->Data{
         guard let s=a as? String,!s.isEmpty,s.utf8.count<=maxBody,let d=Data(base64Encoded:s),!d.isEmpty,d.count<=GoogleTTSAudio.maxPCM+65536 else{throw GoogleTTSError.invalidAudio};return d
     }
-    static func decode(_ data:Data,provider p:GoogleTTSProvider,stream:Bool)throws->Data {
+    static func decode(_ data:Data,provider p:GoogleTTSProvider,stream:Bool, onUsage: (Int?) -> Void = { _ in })throws->Data {
+        var usage = ResponseUsage()
+        defer { onUsage(usage.total) }
         guard data.count<=maxBody else{throw GoogleTTSError.oversize}
         if p == .gemini && stream {
             guard let source=String(data:data,encoding:.utf8) else{throw GoogleTTSError.invalidResponse}
@@ -258,6 +260,7 @@ enum GoogleTTSClient {
                 if payload=="[DONE]"{return}
                 let o=try object(Data(payload.utf8)),type=o["event_type"] as? String
                 if type=="error" || type=="interaction.failed" || o["error"] != nil{throw GoogleTTSError.invalidResponse}
+                usage.read(o)
                 if type=="interaction.complete"{
                     if let s=(o["interaction"] as? Object)?["status"] as? String,s != "completed"{throw GoogleTTSError.interrupted};done=true
                 }
@@ -277,6 +280,7 @@ enum GoogleTTSClient {
             return try GoogleTTSAudio.normalize(raw,raw24:true)
         }
         let o=try object(data);let a:Any?
+        usage.read(o)
         if p == .cloud {a=o["audioContent"]}
         else {
             if let status=o["status"] as? String,status != "completed"{throw GoogleTTSError.interrupted}
@@ -289,11 +293,15 @@ enum GoogleTTSClient {
         do{return try await GoogleTTSExchange(limit:limit).run(request).0}
         catch GoogleTTSError.http(401){if provider == .cloud && preferences.cloudAuth == .adc{await GoogleTTSADC.shared.invalidate()};throw GoogleTTSError.http(401)}
     }
-    static func synthesize(text:String,provider p:GoogleTTSProvider,preferences v:GoogleTTSPreferences,lowLatency:Bool,privateCall:Bool)async throws->URL{
+    static func synthesize(text:String,provider p:GoogleTTSProvider,preferences v:GoogleTTSPreferences,lowLatency:Bool,privateCall:Bool,mode:GoogleTTSMode = .speech)async throws->URL{
         try Task.checkCancellation();guard p != .local,valid(p,v),!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.utf8.count<=5000 else{throw GoogleTTSError.configuration}
         let key=try await credential(p,v);let r=try request(text:text,provider:p,preferences:v,lowLatency:lowLatency,token:key)
         let data=try await perform(r,limit:maxBody,provider:p,preferences:v);try Task.checkCancellation()
-        let wav=try decode(data,provider:p,stream:lowLatency)
+        let wav=try decode(data,provider:p,stream:lowLatency) { total in
+            guard let url = r.url else { return }
+            let feature: UsageFeature = mode == .chat ? .chatVoice : mode == .call ? .callVoice : .speech
+            UsageReport(feature, url: url, model: p == .gemini ? v.geminiModel : "Cloud TTS", total: total).publish()
+        }
         return try GoogleTTSAudio.save(wav,root:FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("VirtualChatVoice/outputs",isDirectory:true),privateCall:privateCall)
     }
     static func listVoices(provider p:GoogleTTSProvider,preferences v:GoogleTTSPreferences)async throws->[GoogleTTSVoice]{

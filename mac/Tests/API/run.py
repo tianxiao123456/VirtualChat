@@ -13,7 +13,7 @@ class Server(BaseHTTPRequestHandler):
         assert body['messages']==[{'role':'system','content':'测试自定义人设'},{'role':'user','content':'今天好吗？'}]
         code={'auth':401,'rate':429,'redirect':307}.get(mode,200)
         content={'ok':'好呀。','parts':[{'type':'text','text':'好呀。'}]}.get(mode,'')
-        raw=b'not-json' if mode=='bad' else json.dumps({'error':'fixture-not-a-secret' } if code>=300 else {'choices':[{'message':{'content':content}}]}).encode()
+        raw=b'not-json' if mode=='bad' else json.dumps({'error':'fixture-not-a-secret' } if code>=300 else {'choices':[{'message':{'content':content}}], 'usage':{'total_tokens':17} if content else None}).encode()
         self.send_response(code)
         if mode=='redirect': self.send_header('Location','/unexpected/chat/completions')
         self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw)

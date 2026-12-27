@@ -46,10 +46,31 @@ Check(am.RequestText().Contains("引用仅作上下文"),"reply contextualized a
 var temp=Path.Combine(Path.GetTempPath(),"virtualchat-core-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);
 try{var file=Path.Combine(temp,"conversations.json");var store=new ConversationStore(file);var id=store.Selected.Id;Check(store.Create()==id,"empty draft reuse");store.UpdateMessages(id,messages);store.CompactMemory(id);store.Rename(id,"测试标题");var id2=store.Create();Check(id2!=id&&store.Search("测试标题").Any(x=>x.Id==id),"archive new and search");Reject(()=>store.Remove(id,false),"deletion confirmation");File.AppendAllText(file," ");try{store.Rename(id,"Do not overwrite");throw new Exception("FAIL external change");}catch(IOException){passes++;Console.WriteLine("PASS external file changes preserved");}}finally{Directory.Delete(temp,true);}
 var counts=new CallTimingCounts();counts.Dispatched(CallOrigin.Spoken);counts.Dispatched(CallOrigin.Spoken);counts.Dispatched(CallOrigin.Typed);counts.Started(new(CallOrigin.Spoken,null,false,500,250,350,600,1500));counts.Started(new(CallOrigin.Typed,null,false,null,200,350,600,900));Check(counts.SpokenAttempts==2&&counts.WithinTwoSeconds==1&&counts.NoPlaybackStart==1,"latency denominator excludes typed and includes failed");
-using(var api=new StreamingChat(new FixtureHandler())){var output=new List<string>();await foreach(var s in api.Reply(new("https://example.com/v1","stub"),"",[ChatMessage.Create("user","hello")],"test",true))output.Add(s);Check(string.Concat(output)=="你好。","SSE visible output only");}
+using(var api=new StreamingChat(new FixtureHandler())){var output=new List<string>();
+    var reports = new List<UsageReport>();
+    api.UsageReported += reports.Add;
+    await foreach(var s in api.Reply(new("https://example.com/v1","stub"),"",[ChatMessage.Create("user","hello")],"test",true))output.Add(s);Check(string.Concat(output)=="你好。","SSE visible output only");
+    Check(reports.Count == 1 && reports.Single() == new UsageReport("语音通话", "example.com", "stub", 23), "one usage report per stream");
+    var folder = Directory.CreateTempSubdirectory();
+    try
+    {
+        var day = new DateOnly(2026, 7, 6);
+        var file = Path.Combine(folder.FullName,"usage.json");
+        var ledger = new UsageLedger(file, () => day);
+        ledger.Record(reports.Single());
+        ledger.Record(new("陪聊","proxy.example","stub",9));
+        ledger.Record(new("陪聊","proxy.example","stub",null));
+        ledger = new UsageLedger(file, () => day);
+        Check(ledger.Read().Today.Count == 2 && ledger.Read().Today.Sum(x => x.Tokens) == 32 &&
+              ledger.Read().Today.Sum(x => x.Missing) == 1, "usage persists across restart, split by feature and provider");
+        day = day.AddDays(1);
+        Check(ledger.Read().Today.Count == 0 && ledger.Read().Cumulative.Sum(x => x.Tokens) == 32, "usage date rollover");
+    }
+    finally { folder.Delete(true); }
+}
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken token)
-    {return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"ignore\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"你好。\"}}]}\n\ndata: [DONE]\n\n",System.Text.Encoding.UTF8,"text/event-stream")});}
+    {return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"ignore\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"你好。\"}}]}\n\ndata: {\"usage\":{\"total_tokens\":23},\"choices\":[]}\n\ndata: {\"usage\":{\"total_tokens\":23}}\n\ndata: [DONE]\n\n",System.Text.Encoding.UTF8,"text/event-stream")});}
 }

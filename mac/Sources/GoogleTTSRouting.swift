@@ -2,10 +2,11 @@ import Foundation
 
 /// Immutable selection for a single utterance/call. Credentials are never part of the snapshot.
 struct StudioTTSRoute {
+    let mode: GoogleTTSMode
     let preferences: GoogleTTSPreferences
     let provider: GoogleTTSProvider
     init(_ mode: GoogleTTSMode, _ prefs: GoogleTTSPreferences) {
-        preferences = prefs; provider = prefs.provider(for: mode)
+        self.mode = mode; preferences = prefs; provider = prefs.provider(for: mode)
     }
     var local: Bool { provider == .local }
     var name: String {
@@ -17,7 +18,7 @@ struct StudioTTSRoute {
     }
     func synthesize(_ text: String, call: Bool) async throws -> URL {
         try Task.checkCancellation()
-        return try await GoogleTTSClient.synthesize(text:text,provider:provider,preferences:preferences,lowLatency:call,privateCall:call)
+        return try await GoogleTTSClient.synthesize(text:text,provider:provider,preferences:preferences,lowLatency:call,privateCall:call,mode:mode)
     }
 
     /// Only called BEFORE the sentence is handed to the player; this layer never plays audio.

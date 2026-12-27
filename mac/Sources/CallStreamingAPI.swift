@@ -81,6 +81,7 @@ enum CallStreamingAPI {
         let nativeAnthropic: Bool
         private(set) var complete = false
         private(set) var finishedChoice = false
+        var usage = ResponseUsage()
 
         mutating func decode(_ event: Event) throws -> String {
             if complete { return "" }
@@ -96,6 +97,7 @@ enum CallStreamingAPI {
             if object["error"] != nil && !(object["error"] is NSNull) {
                 throw Failure("API 在生成过程中返回错误，未自动重发。")
             }
+            usage.read(object, event: event.name)
             if nativeAnthropic {
                 let type = object["type"] as? String ?? event.name
                 switch type {
@@ -313,6 +315,9 @@ enum CallStreamingAPI {
             if native { request.setValue(ChatAPI.anthropicVersion, forHTTPHeaderField: "anthropic-version") }
             var body = base
             body["stream"] = stream
+            if stream && !native && ["api.openai.com", "api.deepseek.com", "api.x.ai", "api.grok.com"].contains(url.host?.lowercased() ?? "") {
+                body["stream_options"] = ["include_usage": true]
+            }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             return request
         }
@@ -394,6 +399,9 @@ enum CallStreamingAPI {
                 guard (200..<300).contains(status) else { throw statusError(status, effort: effort) }
                 let payload = try await bounded(fallback, limit: responseLimit)
                 fallbackDrained = true
+                var usage = ResponseUsage()
+                usage.read(payload)
+                UsageReport(.call, url: url, model: model, total: usage.total).publish()
                 try await emit(try jsonText(payload, native: native))
                 return try finalText()
             }
@@ -402,6 +410,7 @@ enum CallStreamingAPI {
             var format: Format = http.mimeType == "text/event-stream" ? .sse : (http.mimeType?.contains("json") == true ? .json : .detect)
             var decoder = SSEDecoder()
             var machine = TextStream(nativeAnthropic: native)
+            defer { UsageReport(.call, url: url, model: model, total: machine.usage.total).publish() }
             var data = Data()
             var total = 0
             // Consume the normal HTTP end-of-body after SSE [DONE]/message_stop
@@ -451,6 +460,7 @@ enum CallStreamingAPI {
             }
             if machine.complete { return try finalText() }
             if format == .json {
+                machine.usage.read(data)
                 try await emit(try jsonText(data, native: native))
                 return try finalText()
             }

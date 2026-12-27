@@ -18,10 +18,21 @@ public sealed partial class MainWindow : Window
     private ApiSettings config = new("https://api.openai.com/v1", "");
     private readonly StreamingChat api = new();
     private CancellationTokenSource? active;
+    private readonly UsageLedger usage = new(Path.Combine(LocalSettings.Root, "token-usage-v1.json"));
+    private readonly DispatcherTimer usageTimer = new() { Interval = TimeSpan.FromMinutes(1) };
+    private DateOnly usageDay;
 
     public MainWindow()
     {
         InitializeComponent();
+        api.UsageReported += report =>
+        {
+            usage.Record(report);
+            RefreshUsage();
+        };
+        usageTimer.Tick += (_, _) => { if (usageDay != DateOnly.FromDateTime(DateTime.Now)) RefreshUsage(); };
+        usageTimer.Start();
+        RefreshUsage();
         try
         {
             chat = new(Path.Combine(LocalSettings.Root, "conversations-v1.json"));
@@ -29,7 +40,34 @@ public sealed partial class MainWindow : Window
             ShowConversation(false);
         }
         catch (Exception e) { Status.Text = e.Message; Send.IsEnabled = false; }
-        Closed += (_, _) => { active?.Cancel(); api.Dispose(); };
+        Closed += (_, _) => { usageTimer.Stop(); active?.Cancel(); api.Dispose(); };
+    }
+
+    private void ShowUsage(object sender, RoutedEventArgs e)
+    {
+        UsageFlyout.Hide();
+        OpenSettings("用量统计");
+    }
+
+    private void RefreshUsage()
+    {
+        var summary = usage.Read();
+        usageDay = summary.Date;
+        long today = summary.Today.Sum(r => r.Tokens);
+        long total = summary.Cumulative.Sum(r => r.Tokens);
+        int missing = summary.Cumulative.Sum(r => r.Missing);
+        UsageBadge.Text = today switch {
+            >= 1_000_000_000 => $"{today / 1e9:0.#}B",
+            >= 1_000_000 => $"{today / 1e6:0.#}M",
+            >= 10_000 => $"{today / 1e3:0.#}K",
+            _ => today.ToString("N0")
+        };
+        TodayTokens.Text = $"{today:N0} Tokens";
+        AllTokens.Text = $"{total:N0} Tokens";
+        UsageNotice.Text = usage.StorageError ? "本地用量记录无法读写，统计可能不完整。" :
+            missing > 0 ? $"有 {missing} 次请求未提供用量。" : "按本机日期统计";
+        UsageDetails.Text = $"今日总用量    {TodayTokens.Text}\n{UsageSummary.Breakdown(summary.Today)}\n\n" +
+            $"累积总用量    {AllTokens.Text}\n{UsageSummary.Breakdown(summary.Cumulative)}\n\n{UsageNotice.Text}";
     }
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -222,13 +260,14 @@ public sealed partial class MainWindow : Window
 
     private void FilterSettings(object sender, TextChangedEventArgs e)
     {
-        if (NoSettings == null || WorkspaceGroup == null) return;
+        if (NoSettings == null || WorkspaceGroup == null || UsageGroup == null) return;
         Visibility Match(string labels) => ComposerDraft.Matches(SettingsQuery.Text, labels) ? Visibility.Visible : Visibility.Collapsed;
         ConnectionGroup.Visibility = Match("连接与模型 API 服务 Base URL 模型 ID Key 密钥 地址 model");
+        UsageGroup.Visibility = Match("用量统计 今日总用量 累积总用量 Token 消耗 API 服务商 模型 明细 usage");
         AppearanceGroup.Visibility = Match("外观 夜间模式 深色 主题 dark theme");
         MemoryGroup.Visibility = Match("陪聊 会话摘要 长期记忆 memory");
         WorkspaceGroup.Visibility = Match("工作区 本地记录 workspace");
-        NoSettings.Visibility = new[] { ConnectionGroup, AppearanceGroup, MemoryGroup, WorkspaceGroup }
+        NoSettings.Visibility = new[] { ConnectionGroup, UsageGroup, AppearanceGroup, MemoryGroup, WorkspaceGroup }
             .Any(g => g.Visibility == Visibility.Visible) ? Visibility.Collapsed : Visibility.Visible;
     }
 

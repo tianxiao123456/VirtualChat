@@ -159,6 +159,6 @@ enum APIExtras {
         let config = APISettings(baseURL:base,model:modelID)
         _ = try await ChatAPI.reply(settings:config,apiKey:apiKey,
                                     messages:[ChatMessage(role:"user",content:"Please reply only OK.")],
-                                    persona:"API connection test. Respond only with OK.")
+                                    persona:"API connection test. Respond only with OK.",feature:.diagnostic)
     }
 }

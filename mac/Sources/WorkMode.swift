@@ -80,7 +80,7 @@ private struct WorkRun {
     private let fileFactory:(URL)throws->SandboxedWorkFiles
 
     init(archiveURL:URL?=nil,personaURL:URL?=nil,sessionDefaults:UserDefaults?=nil,defaultWorkspaceSettings:DefaultWorkspaceSettings?=nil,notifyWork:((StudioNotificationEvent,UUID)->Void)?=nil,computer:WorkComputer?=nil,skillStore:WorkSkillStore?=nil,fileFactory:@escaping (URL)throws->SandboxedWorkFiles={try SandboxedWorkFiles(root:$0)},provider: @escaping (APISettings,String,[ChatMessage],String) async throws -> String = { cfg,key,msgs,prompt in
-        try await ChatAPI.reply(settings:cfg,apiKey:key,messages:msgs,persona:prompt)
+        try await ChatAPI.reply(settings:cfg,apiKey:key,messages:msgs,persona:prompt,feature:.work)
     }) {
         self.provider = provider;self.fileFactory=fileFactory;self.computer=computer ?? WorkComputer();self.skills=skillStore ?? WorkSkillStore(directory:archiveURL?.deletingLastPathComponent().appendingPathComponent("imported-skills",isDirectory:true))
         self.defaultWorkspaceSettings=defaultWorkspaceSettings ?? DefaultWorkspaceSettings(defaults:sessionDefaults)

@@ -1,6 +1,5 @@
 import Foundation
 import Darwin
-enum ChatAPI{static func endpoint(_ s:String)throws->URL{URL(string:s)!}}
 enum VoiceLibraryIndex{static let root=FileManager.default.temporaryDirectory.appendingPathComponent("DO-NOT-USE")}
 final class TTSFixture:URLProtocol,@unchecked Sendable{
     static func emit(_ p:TTSFixture,_ code:Int,_ d:Data){
@@ -51,8 +50,10 @@ final class TTSFixture:URLProtocol,@unchecked Sendable{
         let a=raw.prefix(2400).base64EncodedString(),b=raw.suffix(2400).base64EncodedString()
         let chunk1="data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"audio\",\"data\":\"\(a)\"}}\r\n\r\n"
         let chunk2="data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"audio\",\"data\":\"\(b)\"}}\r\n\r\n"
-        let stop="data: {\"event_type\":\"interaction.complete\",\"interaction\":{\"status\":\"completed\"}}\r\n\r\n"
-        let streamed=try GoogleTTSClient.decode(Data((chunk1+chunk2+stop).utf8),provider:.gemini,stream:true)
+        let stop="data: {\"event_type\":\"interaction.complete\",\"interaction\":{\"status\":\"completed\",\"usage\":{\"total_tokens\":72}}}\r\n\r\n"
+        var totals: [Int?] = []
+        let streamed=try GoogleTTSClient.decode(Data((chunk1+chunk2+stop).utf8),provider:.gemini,stream:true) { totals.append($0) }
+        check(totals == [72], "Gemini stream reports the interaction total once")
         check(streamed==uni,"multiple PCM SSE deltas match unary PCM")
         reject("incomplete stream not spoken"){_=try GoogleTTSClient.decode(Data(chunk1.utf8),provider:.gemini,stream:true)}
         reject("invalid/truncated WAV rejected"){_=try GoogleTTSAudio.normalize(orig.dropLast(),raw24:false)}

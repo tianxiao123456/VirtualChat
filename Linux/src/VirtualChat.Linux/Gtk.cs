@@ -57,4 +57,8 @@ internal static class Gtk
     [DllImport("libglib-2.0.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void g_free(nint ptr);
     [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_widget_get_accessible(nint widget);
     [DllImport("libatk-1.0.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void atk_object_set_name(nint obj,string name);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern nint gtk_popover_new(nint relativeTo);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_popover_set_position(nint popover,int position);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_popover_popup(nint popover);
+    [DllImport("libgtk-3.so.0", CallingConvention=CallingConvention.Cdecl)] internal static extern void gtk_popover_popdown(nint popover);
 }

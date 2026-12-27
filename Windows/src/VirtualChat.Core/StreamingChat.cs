@@ -10,6 +10,7 @@ public sealed record ApiSettings(string BaseURL,string Model,string? ReasoningEf
 public sealed class StreamingChat : IDisposable
 {
     private readonly HttpClient client;
+    public event Action<UsageReport>? UsageReported;
     public StreamingChat(HttpMessageHandler? fixture=null){client=new HttpClient(fixture??new SocketsHttpHandler{AllowAutoRedirect=false,PooledConnectionLifetime=TimeSpan.FromMinutes(5),ConnectTimeout=TimeSpan.FromSeconds(12)}){Timeout=Timeout.InfiniteTimeSpan};}
     public void Dispose()=>client.Dispose();
     public async IAsyncEnumerable<string> Reply(ApiSettings settings,string apiKey,IReadOnlyList<ChatMessage> messages,string persona,bool call=false,bool explicitManualLow=false,string? conversationMemory=null,string? userMemory=null,[EnumeratorCancellation]CancellationToken cancellation=default)
@@ -33,6 +34,8 @@ public sealed class StreamingChat : IDisposable
         if(anthropic){requestBody["system"]=system;requestBody["max_tokens"]=4096;if(effort is not null)requestBody["output_config"]=new{effort};}
         else if(call){var fields=ApiPolicy.FlashOptions(url,model);if(fields is not null)foreach(var pair in fields)requestBody[pair.Key]=pair.Value;else if(explicitManualLow&&effort=="low")requestBody["reasoning_effort"]="low";}
         else if(effort is not null)requestBody["reasoning_effort"]=effort;
+        if (!anthropic && url.Host is "api.openai.com" or "api.deepseek.com" or "api.x.ai" or "api.grok.com")
+            requestBody["stream_options"] = new { include_usage = true };
         using var request=new HttpRequestMessage(HttpMethod.Post,url){Content=new StringContent(JsonSerializer.Serialize(requestBody),Encoding.UTF8,"application/json")};
         if(anthropic){request.Headers.Add("anthropic-version",ApiPolicy.AnthropicVersion);if(!string.IsNullOrWhiteSpace(apiKey))request.Headers.Add("x-api-key",apiKey.Trim());}
         else if(!string.IsNullOrWhiteSpace(apiKey))request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",apiKey.Trim());
@@ -40,11 +43,12 @@ public sealed class StreamingChat : IDisposable
         using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
         if((int)response.StatusCode is >=300 and <400)throw new HttpRequestException("拒绝 API 重定向，未转发密钥。",null,response.StatusCode);
         if(!response.IsSuccessStatusCode)throw new HttpRequestException($"API 请求失败：HTTP {(int)response.StatusCode}",null,response.StatusCode);
+        using var usage = new ResponseUsage(url, model, call, UsageReported);
         await using var stream=await response.Content.ReadAsStreamAsync(timeout.Token);
         using var reader=new StreamReader(stream,Encoding.UTF8);
         if(response.Content.Headers.ContentType?.MediaType is not "text/event-stream")
         {
-            var json=await reader.ReadToEndAsync(timeout.Token);using var parsed=JsonDocument.Parse(json);foreach(var text in VisibleText(parsed.RootElement,anthropic,nonstream:true))yield return text;yield break;
+            var json=await reader.ReadToEndAsync(timeout.Token);using var parsed=JsonDocument.Parse(json);usage.Observe(parsed.RootElement);foreach(var text in VisibleText(parsed.RootElement,anthropic,nonstream:true))yield return text;yield break;
         }
         var data=new StringBuilder();int output=0;
         while(await reader.ReadLineAsync(timeout.Token) is string line)
@@ -53,7 +57,7 @@ public sealed class StreamingChat : IDisposable
             if(line.StartsWith("data:",StringComparison.Ordinal)){data.Append(line[5..].TrimStart()).Append('\n');if(data.Length>1024*1024)throw new InvalidDataException("流式事件超限。");continue;}
             if(line.Length!=0||data.Length==0)continue;
             var payload=data.ToString().Trim();data.Clear();if(payload=="[DONE]")yield break;
-            using var parsed=JsonDocument.Parse(payload);foreach(var text in VisibleText(parsed.RootElement,anthropic,false)){output+=text.Length;if(output>64000)throw new InvalidDataException("回复过长。");yield return text;}
+            using var parsed=JsonDocument.Parse(payload);usage.Observe(parsed.RootElement);foreach(var text in VisibleText(parsed.RootElement,anthropic,false)){output+=text.Length;if(output>64000)throw new InvalidDataException("回复过长。");yield return text;}
         }
     }
     private static IEnumerable<string> VisibleText(JsonElement body,bool anthropic,bool nonstream)

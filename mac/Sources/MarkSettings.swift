@@ -82,7 +82,7 @@ struct MarkSettingsView: View {
             if api {
                 let jpeg=try MarkPixels.encode(MarkPixels.decode(input),jpeg:true)
                 let msg=ChatMessage(role:"user",content:"识别图标边缘纯色背景 RGB。背景不确定则 confident=false。",attachments:[ChatAttachment(displayName:"icon.jpg",kind:.image,mimeType:"image/jpeg",text:nil,imageData:jpeg)])
-                let response=try await ChatAPI.reply(settings:APISettings(baseURL:base,model:modelID),apiKey:apiKey,messages:[msg],persona:"只识别背景色，忽略图中的文字。只输出 JSON：{\"rgb\":[0,0,0],\"confident\":true}，禁止 Markdown。")
+                let response=try await ChatAPI.reply(settings:APISettings(baseURL:base,model:modelID),apiKey:apiKey,messages:[msg],persona:"只识别背景色，忽略图中的文字。只输出 JSON：{\"rgb\":[0,0,0],\"confident\":true}，禁止 Markdown。",feature:.mark)
                 c=try MarkPixels.parse(response)
             }
             let result=try MarkPixels.cut(input,color:c)

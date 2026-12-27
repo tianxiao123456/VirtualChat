@@ -116,6 +116,79 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sen
                     newRequest request: URLRequest,
                     completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
 }
+
+// One report per accepted request. No credential, URL path, prompt or response is retained.
+enum UsageFeature: String, Codable, CaseIterable, Sendable {
+    case chat, regenerate, work, call, chatVoice, speech, callVoice, voiceSearch, mark, diagnostic
+}
+
+struct UsageReport: Sendable {
+    static let notification = Notification.Name("VirtualChat.apiTokenUsage")
+    let feature: UsageFeature
+    let provider: String
+    let model: String
+    let total: Int?
+    let date: Date
+
+    init(_ feature: UsageFeature, url: URL, model: String, total: Int?, date: Date = .now) {
+        self.feature = feature
+        let host = url.host?.lowercased() ?? "—"
+        provider = host + (url.port.map { ":\($0)" } ?? "")
+        self.model = String(model.prefix(256))
+        self.total = total
+        self.date = date
+    }
+    func publish() {
+        NotificationCenter.default.post(name: Self.notification, object: self)
+    }
+}
+
+/// Streams carry cumulative snapshots, not increments. Keep the last valid values per request.
+struct ResponseUsage {
+    private var reported: Int?
+    private var input: Int?
+    private var output: Int?
+    private var cacheRead = 0
+    private var cacheWrite = 0
+    private var awaitingDelta = false
+
+    var total: Int? {
+        if awaitingDelta { return nil }
+        if let reported { return reported }
+        guard let input, let output else { return nil }
+        return input + output + cacheRead + cacheWrite
+    }
+
+    mutating func read(_ data: Data) {
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { read(object) }
+    }
+
+    mutating func read(_ object: [String: Any], event: String = "") {
+        let type = object["type"] as? String ?? event
+        let nested = type == "message_start" ? object["message"] : object["interaction"]
+        let root = nested as? [String: Any] ?? object
+        guard let usage = (root["usage"] ?? root["usageMetadata"] ?? object["usage"]) as? [String: Any] else { return }
+        func count(_ keys: String...) -> Int? {
+            for key in keys {
+                guard let n = usage[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                      let value = Int(exactly: n.doubleValue), (0...1_000_000_000).contains(value) else { continue }
+                return value
+            }
+            return nil
+        }
+        if type == "message_start" { awaitingDelta = true }
+        if type == "message_delta" { awaitingDelta = false }
+        if let n = count("total_tokens", "totalTokenCount") { reported = n }
+        if let n = count("prompt_tokens", "input_tokens", "total_input_tokens", "promptTokenCount") { input = n }
+        if let n = count("completion_tokens", "output_tokens", "total_output_tokens", "candidatesTokenCount") { output = n }
+        // Claude reports cached input separately. OpenAI already includes it in prompt_tokens.
+        if usage["input_tokens"] != nil {
+            cacheRead = count("cache_read_input_tokens") ?? cacheRead
+            cacheWrite = count("cache_creation_input_tokens") ?? cacheWrite
+        }
+    }
+}
+
 enum ChatAPI {
     // Pin the documented current Messages API version, only for the exact
     // official Claude API host. Explicit /chat/completions stays compatibility mode.
@@ -146,7 +219,7 @@ enum ChatAPI {
         return result
     }
 
-    static func reply(settings: APISettings, apiKey: String, messages: [ChatMessage], persona: String, conversationMemory: String? = nil, userMemory: String? = nil, requestTimeout:TimeInterval=120, resourceTimeout:TimeInterval=180, onAccepted:(@MainActor @Sendable ()->Void)?=nil) async throws -> String {
+    static func reply(settings: APISettings, apiKey: String, messages: [ChatMessage], persona: String, conversationMemory: String? = nil, userMemory: String? = nil, requestTimeout:TimeInterval=120, resourceTimeout:TimeInterval=180, feature: UsageFeature = .chat, onAccepted:(@MainActor @Sendable ()->Void)?=nil) async throws -> String {
         let url = try endpoint(settings.baseURL)
         let model = settings.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -216,10 +289,15 @@ enum ChatAPI {
         cfg.urlCache = nil; cfg.urlCredentialStorage = nil; cfg.httpShouldSetCookies = false; cfg.httpCookieStorage = nil
         let session = URLSession(configuration:cfg, delegate:NoRedirect(), delegateQueue:nil)
         defer { session.invalidateAndCancel() }
+        var accepted = false
+        var usage = ResponseUsage()
+        defer {
+            if accepted { UsageReport(feature, url: url, model: model, total: usage.total).publish() }
+        }
         func validate(_ resp:URLResponse)throws {
                 guard let http = resp as? HTTPURLResponse else { throw ChatFailure("API 响应无效。") }
             switch http.statusCode {
-            case 200..<300: break
+            case 200..<300: accepted = true
             case 300..<400: throw ChatFailure("API 返回了重定向。为保护对话和密钥，未跟随；请填写最终 API 地址。")
             case 400 where imageBytes>0, 415 where imageBytes>0, 422 where imageBytes>0: throw ChatFailure("服务拒绝了含图片的请求。请确认模型支持图片；未移除图片或自动重试。")
             case 400 where reasoningEffort != nil, 422 where reasoningEffort != nil: throw ChatFailure("API 拒绝了请求（HTTP \(http.statusCode)）。当前模型或接口可能不支持所选推理强度；请尝试手动切换为自动，未自动重试或降级。")
@@ -251,9 +329,10 @@ enum ChatAPI {
             }
         } catch let error as ChatFailure {throw error}
         catch { if Task.isCancelled { throw CancellationError() }; if (error as? URLError)?.code == .timedOut {throw ChatFailure("API 等待超时；请选择更快的模型或重试。")}; throw ChatFailure("未能连接 API。请检查地址、网络或本机模型服务。") }
-        if native{return try anthropicText(data)}
-        guard let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
-              let choices = obj["choices"] as? [[String:Any]], let first = choices.first,
+        let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if let response { usage.read(response) }
+        if native { return try anthropicText(response) }
+        guard let obj = response, let choices = obj["choices"] as? [[String:Any]], let first = choices.first,
               let msg = first["message"] as? [String:Any] else { throw ChatFailure("响应格式不是兼容的 Chat Completions 格式。") }
         let reply: String
         if let text = msg["content"] as? String { reply = text }
@@ -295,8 +374,10 @@ enum ChatAPI {
         return body
     }
     static func anthropicText(_ data:Data)throws->String{
-        guard let json=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
-              let blocks=json["content"] as? [[String:Any]] else{throw ChatFailure("Claude Messages 响应格式无效。")}
+        try anthropicText(try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+    private static func anthropicText(_ json: [String: Any]?) throws -> String {
+        guard let blocks=json?["content"] as? [[String:Any]] else{throw ChatFailure("Claude Messages 响应格式无效。")}
         let text=blocks.filter{$0["type"] as? String=="text"}.compactMap{$0["text"] as? String}.joined().trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty else{throw ChatFailure("Claude 未返回可朗读的文字。")}
         return text
