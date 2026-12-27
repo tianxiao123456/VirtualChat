@@ -1,0 +1,58 @@
+{
+  "name": "小松绿 / Viridis",
+  "releaseTag": "voicebank-viridis-v1",
+  "scope": "trained model weights and RVC inference index only; no reference or training audio, transcripts, model base assets, credentials, or personal data",
+  "assets": [
+    {
+      "filename": "Viridis_GPT_SoVITS_v2_weights_e4_e6.zip",
+      "url": "https://github.com/tianxiao123456/VirtualChat/releases/download/voicebank-viridis-v1/Viridis_GPT_SoVITS_v2_weights_e4_e6.zip",
+      "bytes": 445186381,
+      "sha256": "dfbf2152cf394a0aba041af09b65f8565ac6f4ebd6e59f6f285e2ae93f7b763d",
+      "contents": [
+        {
+          "path": "GPT_weights_v2/viridis-e4.ckpt",
+          "bytes": 155313504,
+          "sha256": "1a715a44c4e664523bf5302506292e26ec27e0879bd45d80df59e61503073834"
+        },
+        {
+          "path": "SoVITS_weights_v2/viridis_e4_s688.pth",
+          "bytes": 85008490,
+          "sha256": "872a034be45db927595c2bc2f05796f274cf896bb6c06372a014f33d08f622cc"
+        },
+        {
+          "path": "GPT_weights_v2/viridis-e6.ckpt",
+          "bytes": 155313504,
+          "sha256": "7286dfa6bc1daee9554e41c8c6197910833d36ff9b73f9fb5ecacdab2b2ca987"
+        },
+        {
+          "path": "SoVITS_weights_v2/viridis_e6_s1032.pth",
+          "bytes": 85008490,
+          "sha256": "9e86c11cc78888f474d538a7534db27e9920d733f3a3e8ba3ba0b3c4e29173e5"
+        }
+      ]
+    },
+    {
+      "filename": "Viridis_RVC_v2_weights_e5_e15.zip",
+      "url": "https://github.com/tianxiao123456/VirtualChat/releases/download/voicebank-viridis-v1/Viridis_RVC_v2_weights_e5_e15.zip",
+      "bytes": 183560424,
+      "sha256": "9a5cf15201f0252569dc81e08fd4e51c6073f480f4fa1d048e843caa3d732469",
+      "contents": [
+        {
+          "path": "assets/weights/viridis_e5_s1555.pth",
+          "bytes": 56268660,
+          "sha256": "eb2fa845dcb7efa72d19926e63c13ba29b48132422cb9281c85521bf44c07424"
+        },
+        {
+          "path": "assets/weights/viridis_e15_s4665.pth",
+          "bytes": 56269123,
+          "sha256": "3f6da784e35559c81d9a83bdb133f3877d207f5aa536e9c714ebef1d6d57a44a"
+        },
+        {
+          "path": "assets/indices/viridis_added_IVF1006_Flat_nprobe_1_viridis_v2.index",
+          "bytes": 124000939,
+          "sha256": "56505c5c94da121f5ec02dddc5c627cab4a63d459625e5a15827f421c37fdd27"
+        }
+      ]
+    }
+  ]
+}
