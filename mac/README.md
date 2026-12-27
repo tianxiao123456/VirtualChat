@@ -1,6 +1,6 @@
 # VirtualChat (macOS)
 
-VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.5.1 public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
+VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.6.11 public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
 
 ## Build
 
@@ -18,7 +18,16 @@ VirtualChat is a native SwiftUI desktop client for configurable AI conversations
 - Optional standalone browser installation: `bash Tests/WorkChrome/install-lightweight-runtime.sh`. This downloads a pinned official Chrome for Testing headless shell only when you explicitly run it. See `Tests/WorkChrome/RUNTIME.md`; check upstream updates before distribution.
 - Monaco Editor is distributed under its included MIT license and third-party notices in `Resources/MonacoOffline/`. Other optional runtimes (Chrome, Blender, GPT-SoVITS, etc.) are not distributed here and are governed by their upstream licenses. The app does not represent or reproduce any real VTuber or character.
 
-## Recent updates (2.3–2.5.1)
+## Recent updates (2.6.0–2.6.11)
+
+- Streaming voice calls with barge-in, cooperative cancellation, independent playback, typed input, persistent call state, floating control, separate call volume, and optional Computer Use with permission checks.
+- Local recognition source includes Mandarin/bilingual streaming ASR, digit formatting, low-resource VAD, adaptive endpointing, route recovery, RNNoise input enhancement and optional second-pass recognition.
+- Google Gemini TTS and Cloud TTS are independently selectable for chat, text-to-speech and calls; calls retry/fall back according to the configured route. API credentials remain local. Provider use may incur charges.
+- Public source includes the signed RNNoise DSP helper, licensed telephone sound effects (no music), and English preprocessing data with upstream notices. Private voice weights, reference recordings, artwork, installer manifests and personal QA recordings/logs remain excluded.
+- Native ASR model/runtime binaries are intentionally not distributed in this source checkout; the app can use device recognition when available, and has text input. To enable native ASR, supply the complete compatible signed `Resources/local-asr/runtime` bundle before building (see the pinned upstream versions, compilation instructions and model licenses in `Resources/local-asr/README.md`, `REFINEMENT.md` and `upstream-notices/`). Do not create an incomplete runtime directory; the build checks all required assets. Optional integration tests requiring those assets or a separately installed authorized voice runtime need that setup.
+- The private full-runtime 2.6.11 validation used synthetic PCM, local TTS, simulated API and muted playback: 182 seconds, 12/12 correct turns; 92 functional groups and 33 compilation checks passed. End-to-playback median ~1.08s, not the 0.5s target; no live microphone or public API benchmark. The public variant has its own build verification.
+
+## Earlier updates (2.3–2.5.1)
 
 - Message-specific replies, read receipts, compact hover actions and message-specific voice replay, WAV export and speed controls.
 - Separate Extensions (MCP plugins and local skill descriptions), permission controls, read-only Git review and adjacent workspace file previews.

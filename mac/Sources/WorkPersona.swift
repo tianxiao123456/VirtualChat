@@ -144,11 +144,7 @@ final class WorkPersonaStore {
         let lower = original.lowercased()
         func contains(_ words: [String]) -> Bool { words.contains { lower.contains($0) } }
         var style = [String]()
-        if contains(["伙伴", "VirtualChat 伙伴", "virtualchat"]) {
-            style.append("你是伙伴，通用 AI 工作伙伴，不冒充真人或代表任何企划。")
-        } else {
-            style.append("你是非官方 AI 工作伙伴，不冒充真人、官方或用户本人。")
-        }
+        style.append("你是非官方 AI 工作伙伴，不冒充真人、官方或用户本人。")
         if contains(["好奇", "观察", "科普", "curious", "仔细"]) {
             style.append("保持好奇与观察力，抓住具体事实再判断。")
         }

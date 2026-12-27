@@ -7,8 +7,6 @@ folder="${1:A}"
 dest="${2:A}"
 resources="${0:A:h}"
 fail() { print -u2 -- "$*"; exit 1; }
-# Public source edition has no proprietary model package or digest manifest.
-[[ -s "$resources/package.sha256" ]] || fail '此公开源码未包含声库安装包或对应校验清单。文字聊天无需声库；请使用自己有授权的自定义模型与运行时。'
 [[ "$(uname -m)" == arm64 ]] || fail '此离线声库适用于 Apple Silicon Mac（M 系列）。Intel Mac 仍可使用文字聊天。'
 [[ -d "$folder" ]] || fail '无法读取安装包文件夹。'
 [[ -d "${dest:h}" ]] || fail '安装位置的父文件夹不存在。'
@@ -51,6 +49,7 @@ else
   done > "$archives/VirtualChat_GPT_BaseAssets.zip"
 fi
 print '正在校验 4 个安装包（SHA256）…'
+[[ -s "$resources/package.sha256" ]] || fail '此公开源码未包含声库安装包或对应校验清单。文字聊天无需声库；请使用自己有授权的自定义模型与运行时。'
 (cd "$archives"; /usr/bin/shasum -a 256 -c "$resources/package.sha256") || fail '安装包校验失败，请重新获取缺失或损坏文件。'
 # CRC/decompression checks provide a second integrity test; all archives are pinned above.
 for f in VirtualChat_Pinned_Source.zip VirtualChat_GPT_BaseAssets.zip VirtualChat_GPT_SoVITS_v2_e4_e6.zip VirtualChat_Mac_ARM64_Runtime.zip; do

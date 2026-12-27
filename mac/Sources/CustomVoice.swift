@@ -174,6 +174,7 @@ enum CustomVoice {
             "LANG": "en_US.UTF-8", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
             "PYTHONPATH": gpt + "/GPT_SoVITS:" + gpt, "version": "v2",
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1",
+            "NLTK_DATA": VoiceEngine.nltkDataPath(root:root),
             "TORCH_FORCE_WEIGHTS_ONLY_LOAD": "1",
             "HF_HOME": path("cache/huggingface"), "TORCH_HOME": path("cache/torch"),
             "NUMBA_CACHE_DIR": path("cache/numba"), "MPLCONFIGDIR": path("cache/matplotlib"),

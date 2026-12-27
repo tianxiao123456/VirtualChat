@@ -33,6 +33,15 @@ struct PublicSessionTranscript: Encodable {
             return Entry(role:m.role,text:m.content,attachments:names,replyTo:m.replyTo)
         }
     }
+    static func summary(_ source:[ChatMessage]) -> (messageCount:Int,characterCount:Int,latestReply:String?) {
+        var count=0, characters=0
+        var latest:String?
+        for m in source where m.role == "user" || m.role == "assistant" {
+            count += 1; characters += m.content.count
+            if m.role == "assistant", !m.content.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { latest=m.content }
+        }
+        return (count,characters,latest)
+    }
     var latestReply:String? { messages.last { $0.role == "assistant" && !$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }?.text }
     var characterCount:Int { messages.reduce(0) { $0 + $1.text.count } }
     func encoded(markdown:Bool) throws -> Data {
@@ -67,20 +76,23 @@ struct WorkSessionActions: View {
     @State private var failure:String?
     private var transcript:PublicSessionTranscript { .init(messages,title:title) }
     var body:some View {
-        Menu {
+        // The menu only needs counts and the latest visible reply. Keep the
+        // complete attachment projection lazy until the user exports.
+        let summary = PublicSessionTranscript.summary(messages)
+        return Menu {
             Section("填入草稿") {
                 ForEach(SessionTemplates.items(.work),id:\.0) { item in Button(item.0) { onInsert(item.1) }.disabled(disabled) }
             }
             Divider()
             Button("复制最近回复") {
-                guard let text = transcript.latestReply else { return }
+                guard let text = summary.latestReply else { return }
                 let board = NSPasteboard.general; board.clearContents(); board.setString(text,forType:.string)
-            }.disabled(transcript.latestReply == nil)
+            }.disabled(summary.latestReply == nil)
             Menu("导出会话") {
                 Button("Markdown 文档…") { save(true) }; Button("JSON 文件…") { save(false) }
-            }.disabled(transcript.messages.isEmpty)
+            }.disabled(summary.messageCount == 0)
             Divider()
-            Text("\(transcript.messages.count) 条消息 · 正文 \(transcript.characterCount) 字符")
+            Text("\(summary.messageCount) 条消息 · 正文 \(summary.characterCount) 字符")
         } label: {
             if showsTitle {
                 HStack(spacing:9) {

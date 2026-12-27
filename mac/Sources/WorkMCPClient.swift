@@ -31,7 +31,8 @@ private final class MCPRedirectGuard: NSObject, URLSessionTaskDelegate, @uncheck
 }
 
 public actor WorkMCPClient {
-    private let url: URL, token: String, session: URLSession
+    private let url: URL, token: String
+    private var session:URLSession?
     private let authMode:WorkMCPAuthMode
     private var version: String?, sid: String?, busy = false
     private static let versions = ["2025-11-25","2025-06-18","2025-03-26"]
@@ -56,12 +57,17 @@ public actor WorkMCPClient {
                   ["server","mserver"].contains(String(segments[0])),segments[1].utf8.allSatisfy({(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==95}) else{throw MCPFailure.invalid}
         }
         url = u; token = connection.token;authMode=connection.authMode
+        // Validation-only callers do not allocate an HTTP session.
+    }
+    private func networkSession()->URLSession{
+        if let session{return session}
         let cfg = URLSessionConfiguration.ephemeral
         cfg.httpShouldSetCookies = false; cfg.httpCookieStorage = nil; cfg.urlCredentialStorage = nil; cfg.urlCache = nil
         cfg.timeoutIntervalForRequest = 20; cfg.timeoutIntervalForResource = 45
-        session = URLSession(configuration: cfg, delegate: MCPRedirectGuard(), delegateQueue: nil)
+        let created=URLSession(configuration: cfg, delegate: MCPRedirectGuard(), delegateQueue: nil)
+        session=created;return created
     }
-    deinit { session.invalidateAndCancel() }
+    deinit { session?.invalidateAndCancel() }
     private func object(_ data: Data) throws -> [String:Any] {
         guard let obj = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else { throw MCPFailure.protocolError }; return obj
     }
@@ -101,7 +107,7 @@ public actor WorkMCPClient {
         if let sid { req.setValue(sid,forHTTPHeaderField:"Mcp-Session-Id") }
         if let version { req.setValue(version,forHTTPHeaderField:"MCP-Protocol-Version") }
         do {
-            let (bytes,meta) = try await session.bytes(for:req)
+            let (bytes,meta) = try await networkSession().bytes(for:req)
             defer { bytes.task.cancel() }
             guard let http = meta as? HTTPURLResponse else { throw MCPFailure.protocolError }
             if http.statusCode == 404 && sid != nil { version = nil; sid = nil }

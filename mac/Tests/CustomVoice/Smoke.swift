@@ -35,6 +35,7 @@ import AVFoundation
         catch is CancellationError { print("pre-canceled request rejected") }
         if CommandLine.arguments.contains("--validate-only") { return }
         let wav = try await CustomVoice.synthesize(text: "自定义声库测试成功，今天也要好好照顾自己。", profile: profile)
+        defer { try? fm.removeItem(at: wav) } // Only this test-generated WAV.
         let audio = try AVAudioFile(forReading: wav)
         precondition(audio.fileFormat.sampleRate == 32000 && audio.fileFormat.channelCount == 1 && audio.length > 3200)
         print("actual custom synthesis: \(wav.path), \(Double(audio.length)/32000) sec 32000 Hz mono")

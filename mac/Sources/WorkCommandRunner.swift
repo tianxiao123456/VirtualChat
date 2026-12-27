@@ -8,16 +8,63 @@ struct WorkCommandProposal: Identifiable, Sendable {
     fileprivate let source:String
 }
 
+/// A command uses a blocking pipe read on a utility worker, never a 100 Hz
+/// actor polling loop. Cancellation/timeout stop only this owned Process.
+private final class WorkCommandJob: @unchecked Sendable {
+    enum Stop { case cancellation, timeout, outputLimit }
+    let process=Process()
+    private let lock=NSLock()
+    private var reason:Stop?
+    func launch() throws {
+        lock.lock();defer{lock.unlock()}
+        guard reason == nil else{throw CancellationError()}
+        try process.run()
+    }
+    func stop(_ why:Stop){
+        lock.lock();defer{lock.unlock()}
+        if reason == nil{reason=why}
+        if process.isRunning{_ = Darwin.kill(process.processIdentifier,SIGKILL)}
+    }
+    func check() throws{
+        lock.lock();let why=reason;lock.unlock()
+        switch why{
+        case .cancellation:throw CancellationError()
+        case .timeout:throw wcError("命令超时，已停止")
+        case .outputLimit:throw wcError("输出超过 64 KiB，已停止")
+        case nil:return
+        }
+    }
+    func reap(){
+        lock.lock()
+        if process.isRunning{_ = Darwin.kill(process.processIdentifier,SIGKILL)}
+        lock.unlock()
+        process.waitUntilExit()
+    }
+}
+
 /// A proposal captures the exact, validated single-file source. The tool cannot
 /// see the real checkout: only this snapshot and its explicitly allowed runtime.
 final class WorkCommandRunner: @unchecked Sendable {
     private static let xcode="/Applications/Xcode.app/Contents/Developer"
-    private static var tools:[String:String] { var result=[
+    private static let builtinTools:[String:String] = [
         "python3":xcode+"/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
         "clang":xcode+"/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
         "swift":xcode+"/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend"
-    ]; let node=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/node-v24.24.0-darwin-arm64/bin/node").path
-        if trustedNode(node) {result["node"]=node}; return result
+    ]
+    private static var nodePath:String{
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/node-v24.24.0-darwin-arm64/bin/node").path
+    }
+    private static var tools:[String:String] {
+        var result=builtinTools
+        let node=nodePath
+        if trustedNode(node){result["node"]=node}
+        return result
+    }
+    private static func executable(_ program:String)->String?{
+        // Do not scan and revalidate a large unrelated Node binary for Swift,
+        // C or Python commands. The selected Node binary remains verified anew.
+        if program=="node"{let node=nodePath;return trustedNode(node) ? node:nil}
+        return builtinTools[program]
     }
     private static func trustedNode(_ path:String)->Bool {
         var code:SecStaticCode?, requirement:SecRequirement?
@@ -50,8 +97,20 @@ final class WorkCommandRunner: @unchecked Sendable {
     }
     private func consume(_ p:WorkCommandProposal)->Bool {lock.lock();defer{lock.unlock()};return (pending.removeValue(forKey:p.id) ?? .distantPast)>Date()}
     func execute(_ p:WorkCommandProposal) async throws -> String {
-        guard consume(p),let exe=Self.tools[p.program],let path=p.args.last else{throw wcError("审批已失效")}
+        guard consume(p),let exe=Self.executable(p.program),let path=p.args.last else{throw wcError("审批已失效")}
         try Task.checkCancellation()
+        let job=WorkCommandJob()
+        return try await withTaskCancellationHandler(operation:{
+            try await withCheckedThrowingContinuation{(continuation:CheckedContinuation<String,Error>) in
+                DispatchQueue.global(qos:.utility).async{
+                    do{continuation.resume(returning:try self.run(p,exe:exe,path:path,job:job))}
+                    catch{continuation.resume(throwing:error)}
+                }
+            }
+        },onCancel:{job.stop(.cancellation)})
+    }
+    private func run(_ p:WorkCommandProposal,exe:String,path:String,job:WorkCommandJob)throws->String{
+        try job.check()
         guard try files.read(relative:path)==p.source else{throw wcError("文件已更改，请重新审批")}
         let fm=FileManager.default
         let d=fm.temporaryDirectory.appendingPathComponent("VirtualChatCmd-"+UUID().uuidString)
@@ -68,7 +127,7 @@ final class WorkCommandRunner: @unchecked Sendable {
         (allow file-read-metadata (path-ancestors (param "DIR")) (path-ancestors (param "EXE")) (path-ancestors (param "LIB")) (literal "/var") (literal "/tmp"))
         (allow file-read* (subpath (param "DIR")) (literal (param "EXE")) (subpath (param "LIB")) (subpath "/usr/lib") (subpath "/System/Library/Frameworks") (subpath "/System/Library/PrivateFrameworks") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random"))
         """
-        let proc=Process(), pipe=Pipe()
+        let proc=job.process, pipe=Pipe()
         proc.executableURL=URL(fileURLWithPath:"/usr/bin/sandbox-exec")
         let flags:[String]
         switch p.program{case "python3": flags=["-I","-B","-S"];case "clang":flags=["-cc1","-fsyntax-only"];case "node":flags=["--no-warnings","--max-old-space-size=64","--openssl-config=/dev/null"]+(p.args.count==2 ? ["--check"]:[]);default:flags=["-parse"]}
@@ -76,22 +135,20 @@ final class WorkCommandRunner: @unchecked Sendable {
         proc.environment=["HOME":dir,"TMPDIR":dir,"PATH":"/nonexistent","LANG":"C"]
         proc.currentDirectoryURL=URL(fileURLWithPath:dir)
         proc.standardInput=FileHandle.nullDevice;proc.standardOutput=pipe;proc.standardError=pipe
-        try proc.run()
-        defer{if proc.isRunning{kill(proc.processIdentifier,SIGKILL)}; proc.waitUntilExit()}
+        try job.launch()
+        defer{job.reap()}
         try pipe.fileHandleForWriting.close()
-        let fd=pipe.fileHandleForReading.fileDescriptor
-        guard fcntl(fd,F_SETFL,O_NONBLOCK)==0 else{throw wcError("无法限制命令输出")}
-        let until=DispatchTime.now().uptimeNanoseconds+UInt64(limit*1e9)
-        var result=Data(),buf=[UInt8](repeating:0,count:4096)
-        while true {
-            try Task.checkCancellation()
-            guard DispatchTime.now().uptimeNanoseconds<until else{throw wcError("命令超时，已停止")}
-            let n=Darwin.read(fd,&buf,buf.count)
-            if n>0 {guard result.count+n<=65536 else{throw wcError("输出超过 64 KiB，已停止")};result.append(contentsOf:buf.prefix(n));continue}
-            if n==0 && !proc.isRunning {break}
-            if n<0 && errno != EAGAIN && errno != EINTR {throw wcError("读取输出失败")}
-            try await Task.sleep(nanoseconds:10_000_000)
+        let deadline=DispatchWorkItem{job.stop(.timeout)}
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+limit,execute:deadline)
+        defer{deadline.cancel()}
+        var result=Data()
+        while let chunk=try pipe.fileHandleForReading.read(upToCount:8192),!chunk.isEmpty{
+            try job.check()
+            guard result.count+chunk.count<=65536 else{job.stop(.outputLimit);try job.check();throw wcError("输出超过 64 KiB，已停止")}
+            result.append(chunk)
         }
+        proc.waitUntilExit()
+        try job.check()
         let output=String(decoding:result,as:UTF8.self).replacingOccurrences(of:dir,with:"<snapshot>")
         return "退出码 "+String(proc.terminationStatus)+"\n"+output
     }

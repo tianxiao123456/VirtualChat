@@ -40,3 +40,9 @@ package.sha256
 *.flac
 *.m4a
 *.safetensors
+
+/Resources/local-asr/runtime/
+/Resources/Backgrounds/*.png
+/Resources/Backgrounds/*.jpg
+/Tests/CallSoak/evidence/
+*.orig

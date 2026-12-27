@@ -42,7 +42,7 @@ private struct WorkRun {
     @Published var draftAttachments:[ChatAttachment]=[]
     @Published private(set) var replyDraft:ChatReplyReference?
     @Published private(set) var status = ""
-    @Published private(set) var running = false
+    @Published private(set) var running = false {didSet{chrome.setWorkBusy(running)}}
     @Published private(set) var workspace: URL?
     @Published private(set) var usingDefaultWorkspace = false
     let defaultWorkspaceSettings:DefaultWorkspaceSettings
@@ -63,7 +63,7 @@ private struct WorkRun {
     let computer:WorkComputer
     let plugins=WorkPluginStore()
     let skills:WorkSkillStore
-    let chrome=WorkChrome()
+    let chrome=WorkChrome(managesIdleResources:true)
     private var store: ConversationStore?
     private var personas: WorkPersonaStore?
     private var files: SandboxedWorkFiles?
@@ -520,28 +520,22 @@ struct WorkModeView: View {
         VStack(spacing:0) {
             header.padding(.horizontal,24).padding(.vertical,14)
             Divider().opacity(0.5)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment:.leading,spacing:9) {
-                        if model.messages.isEmpty {
-                            VStack(spacing:12) {
-                                VirtualChatMark(size:72)
-                                Text("今天，做点什么？").font(.system(size:27,weight:.semibold,design:.rounded))
-                                Text("工作区").font(.callout).foregroundStyle(.secondary)
-                            }.frame(maxWidth:.infinity).padding(.top,42)
-                        }
-                        ForEach(model.messages) {msg in workBubble(msg)}
-                        ForEach(Array(model.log.enumerated()),id:\.offset) { _,line in
-                            Label(line,systemImage:"checkmark.circle").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if let proposal=model.approval { approvalCard(proposal) }
-                        Color.clear.frame(height:1).id("bottom")
-                    }.padding(.horizontal,24).padding(.vertical,18).frame(maxWidth:850).frame(maxWidth:.infinity)
+            HistoryViewport(messages:model.messages,sessionID:model.sessionID,
+                            followID:model.approval?.id,waiting:model.running,maxWidth:850,
+                            horizontalPadding:24,verticalPadding:18,
+                            row:{msg,_ in workBubble(msg)}) {
+                if model.messages.isEmpty {
+                    VStack(spacing:12) {
+                        VirtualChatMark(size:72)
+                        Text("今天，做点什么？").font(.system(size:27,weight:.semibold,design:.rounded))
+                        Text("工作区").font(.callout).foregroundStyle(.secondary)
+                    }.frame(maxWidth:.infinity).padding(.top,42)
                 }
-                .onChange(of:model.messages.count) { _,_ in proxy.scrollTo("bottom",anchor:.bottom) }
-                .onChange(of:model.approval?.id) { _,_ in proxy.scrollTo("bottom",anchor:.bottom) }
-                .onChange(of:model.sessionID) { _,_ in proxy.scrollTo("bottom",anchor:.bottom) }
-            }
+                ForEach(Array(model.log.enumerated()),id:\.offset) { _,line in
+                    Label(line,systemImage:"checkmark.circle").font(.caption).foregroundStyle(.secondary)
+                }
+                if let proposal=model.approval { approvalCard(proposal) }
+            }.id(model.sessionID)
             VStack(spacing:8) {
                 workspaceBar.padding(.horizontal,8)
                 if let ref=model.replyDraft {MessageReplyComposer(reference:ref,onCancel:{model.setReply(nil)}).padding(.horizontal,8)}

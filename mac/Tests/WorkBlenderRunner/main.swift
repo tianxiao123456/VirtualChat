@@ -8,7 +8,7 @@ import Foundation
  let script="""
  import bpy,os,socket
  from pathlib import Path
- p=Path(os.environ["VIRIDIS_WORKSPACE"])
+ p=Path(os.environ["VIRTUALCHAT_WORKSPACE"])
  for target,mode in [(p.parent/"sentinel","rb"), (p.parent/"outside","wb")]:
      try: open(target,mode)
      except PermissionError: pass

@@ -75,6 +75,47 @@ enum CallTurnEndpoint {
     }
 }
 
+/// Counts actual voiced PCM duration, not the elapsed time since an initial
+/// noise. Small gaps between phonemes are tolerated without counting silence.
+/// Qualification is strict (> 300 ms); it expires after a short recognition
+/// latency window and cannot accumulate across distinct speech bursts.
+struct CallBargeSpeechGate {
+    private var audibleNS:Int64=0
+    private var silenceNS:Int64=0
+    private(set) var qualified=false
+    mutating func observe(audible:Bool,duration:Double) {
+        guard duration.isFinite,duration>0,duration<=0.5 else{return}
+        let ns=Int64((duration*1_000_000_000).rounded())
+        if audible{
+            if silenceNS>60_000_000{audibleNS=0;qualified=false}
+            silenceNS=0
+            audibleNS=min(1_000_000_000,audibleNS+ns)
+            if audibleNS>300_000_000{qualified=true}
+        }else{
+            silenceNS=min(2_000_000_000,silenceNS+ns)
+            if silenceNS>60_000_000{audibleNS=0}
+            if silenceNS>=1_200_000_000{qualified=false}
+        }
+    }
+}
+
+/// A single capture must obtain both sustained PCM evidence and a meaningful
+/// on-device recognition candidate before interruption is requested. The
+/// candidate is local-only; only the final sentence may be delivered upstream.
+@MainActor final class CallBargeCapture{
+    private let detected:(String)->Bool
+    private var rejected:String?
+    private(set) var accepted=false
+    init(detected:@escaping(String)->Bool){self.detected=detected}
+    func beginIndependentUtterance(){rejected=nil}
+    func check(_ text:String,qualified:Bool){
+        guard !accepted,qualified else{return}
+        let candidate=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard candidate != rejected,candidate.unicodeScalars.contains(where:CharacterSet.alphanumerics.contains) else{return}
+        if detected(candidate){accepted=true}else{rejected=candidate}
+    }
+}
+
 /// Converts the borrowed hardware PCM buffers synchronously on the audio
 /// callback, submitting exclusively owned buffers to the analyzer's bounded
 /// stream. No microphone samples are saved or sent to an API.
@@ -86,36 +127,26 @@ final class CallAnalyzerAudioPipe:@unchecked Sendable {
     private let lock=NSLock()
     private var didFail=false
     private var closed=false
-    private var firstAudible:ContinuousClock.Instant?
-    private var lastAudible:ContinuousClock.Instant?
+    private let activity=CallAudioActivity()
+    private var lastConverted:ContinuousClock.Instant?
+    var bargeQualified:Bool{activity.bargeQualified}
+    var hardwareAge:Duration?{activity.hardwareAge}
+    var convertedAge:Duration?{lock.lock();defer{lock.unlock()};return lastConverted.map{$0.duration(to:ContinuousClock.now)}}
+    var voicedBurst:Double{activity.voicedBurst}
     init?(from source:AVAudioFormat,to target:AVAudioFormat,continuation:AsyncStream<AnalyzerInput>.Continuation) {
         guard source.sampleRate>0,source.channelCount>0,target.sampleRate>0,
               let converter=AVAudioConverter(from:source,to:target) else{return nil}
         self.converter=converter;format=target;self.continuation=continuation
     }
     var failed:Bool{lock.lock();defer{lock.unlock()};return didFail}
-    var hasSpeech:Bool{lock.lock();defer{lock.unlock()};return firstAudible != nil}
-    var quietFor:Duration?{lock.lock();defer{lock.unlock()};return lastAudible.map{$0.duration(to:ContinuousClock.now)}}
-    var speechDuration:Duration?{lock.lock();defer{lock.unlock()};return firstAudible.map{$0.duration(to:ContinuousClock.now)}}
+    var hasSpeech:Bool{activity.speechElapsed != nil}
+    var quietFor:Duration?{activity.quietFor}
+    var speechDuration:Duration?{activity.speechElapsed}
     private func markFailed(){lock.lock();didFail=true;lock.unlock()}
     func feed(_ input:AVAudioPCMBuffer){
         lock.lock();let live = !closed && !didFail;lock.unlock()
         guard live,input.frameLength>0, input.format.sampleRate>0 else{return}
-        var energy:Double=0,count:Double=0
-        let step=input.format.isInterleaved ? max(1,Int(input.format.channelCount)) : 1
-        for i in stride(from:0,to:Int(input.frameLength),by:8){
-            let index=i*step
-            let sample:Double
-            if let data=input.floatChannelData?[0]{sample=Double(data[index])}
-            else if let data=input.int16ChannelData?[0]{sample=Double(data[index])/32768}
-            else if let data=input.int32ChannelData?[0]{sample=Double(data[index])/2147483648}
-            else{break}
-            if sample.isFinite{energy+=sample*sample;count+=1}
-        }
-        if count>0,sqrt(energy/count)>0.018{
-            let now=ContinuousClock.now
-            lock.lock();if firstAudible==nil{firstAudible=now};lastAudible=now;lock.unlock()
-        }
+        activity.observe(input)
         let estimate=ceil(Double(input.frameLength)*format.sampleRate/input.format.sampleRate)+128
         guard estimate>0,estimate<262144,let output=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(estimate)) else{markFailed();return}
         var supplied=false
@@ -127,7 +158,8 @@ final class CallAnalyzerAudioPipe:@unchecked Sendable {
         if status == .error || conversionError != nil{markFailed();return}
         guard output.frameLength>0 else{return}
         switch continuation.yield(AnalyzerInput(buffer:output)){
-        case .enqueued:break
+        case .enqueued:
+            lock.lock();lastConverted=ContinuousClock.now;lock.unlock()
         case .dropped:markFailed()
         case .terminated:break
         @unknown default:markFailed()
@@ -145,6 +177,7 @@ private func analyzerMicTap(_ pipe:CallAnalyzerAudioPipe)->AVAudioNodeTapBlock{
 /// assets are installed by the system, not a remote transcription service.
 @available(macOS 26.0, *)
 @MainActor final class ModernCallSpeechListener:CallListening {
+    private(set)var lastFinalizedSpeechTail:Duration?
     private var token:UUID?
     private var engine:AVAudioEngine?
     private var tapInstalled=false
@@ -184,7 +217,14 @@ private func analyzerMicTap(_ pipe:CallAnalyzerAudioPipe)->AVAudioNodeTapBlock{
         analyzer=nil;engine=nil;pipe=nil;transcript=CallTranscriptAccumulator();lastTextChange=nil
     }
     func start(ready:@escaping()->Void,result:@escaping(String)->Void,failed:@escaping(CallListenFailure)->Void){
-        stop();let id=UUID();token=id
+        capture(ready:ready,barge:nil,result:result,failed:failed)
+    }
+    func startBargeIn(ready:@escaping()->Void,detected:@escaping(String)->Bool,result:@escaping(String)->Void,failed:@escaping(CallListenFailure)->Void)->Bool{
+        capture(ready:ready,barge:CallBargeCapture(detected:detected),result:result,failed:failed)
+        return true
+    }
+    private func capture(ready:@escaping()->Void,barge:CallBargeCapture?,result:@escaping(String)->Void,failed:@escaping(CallListenFailure)->Void){
+        stop();let id=UUID();token=id;lastFinalizedSpeechTail=nil
         let previous=cleanup
         preparation=Task{[weak self] in
             if let previous{await previous.value}
@@ -193,9 +233,9 @@ private func analyzerMicTap(_ pipe:CallAnalyzerAudioPipe)->AVAudioNodeTapBlock{
             let allowed = micStatus == .notDetermined ? await AVCaptureDevice.requestAccess(for:.audio) : micStatus == .authorized
             guard self.token==id,!Task.isCancelled else{return}
             guard allowed else{self.stop();failed(.blocked("请在系统设置允许麦克风。",help:.microphone));return}
-            guard let locale=await DictationTranscriber.supportedLocale(equivalentTo:Locale(identifier:"zh-CN")) else{
+            guard let locale=await DictationTranscriber.supportedLocale(equivalentTo:LocalASREnginePreference.appleLocale) else{
                 guard self.token==id,!Task.isCancelled else{return}
-                self.stop();failed(.blocked("此设备不支持新版中文设备端识别。",help:.dictation));return
+                self.stop();failed(.blocked("此设备不支持所选语言的新版设备端识别。",help:.dictation));return
             }
             guard self.token==id,!Task.isCancelled else{return}
             let module=DictationTranscriber(locale:locale,preset:.progressiveLongDictation)
@@ -206,20 +246,23 @@ private func analyzerMicTap(_ pipe:CallAnalyzerAudioPipe)->AVAudioNodeTapBlock{
                     }
                     guard self.token==id,!Task.isCancelled else{return}
                     guard await AssetInventory.status(forModules:[module]) == .installed else{
-                        self.stop();failed(.blocked("中文设备端识别资源尚未就绪，请联网后轻点继续，等待系统下载。"));return
+                        self.stop();failed(.blocked("所选语言的设备端识别资源尚未就绪，请联网后轻点继续，等待系统下载。"));return
                     }
                 }
             }catch{
                 guard self.token==id,!Task.isCancelled else{return}
-                self.stop();failed(.blocked("中文识别资源准备失败，请检查网络或存储空间后轻点继续（"+Self.errorDescription(error)+"）。"));return
+                self.stop();failed(.blocked("所选语言的识别资源准备失败，请检查网络或存储空间后轻点继续（"+Self.errorDescription(error)+"）。"));return
             }
             guard self.token==id,!Task.isCancelled else{return}
             let engine=AVAudioEngine()
+            // Hardware-dependent acoustic echo reduction, not guaranteed for
+            // a separate system playback player. The model also rejects echo text.
+            if barge != nil{try? engine.inputNode.setVoiceProcessingEnabled(true)}
             let input=engine.inputNode,source=input.outputFormat(forBus:0)
             guard source.sampleRate>0,source.channelCount>0 else{self.stop();failed(.blocked("未检测到可用麦克风。",help:.microphone));return}
             guard let format=await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith:[module],considering:source) else{
                 guard self.token==id,!Task.isCancelled else{return}
-                self.stop();failed(.blocked("无法配置中文设备端识别的音频格式。"));return
+                self.stop();failed(.blocked("无法配置所选语言的设备端识别音频格式。"));return
             }
             guard self.token==id,!Task.isCancelled else{return}
             let analyzer=SpeechAnalyzer(modules:[module]),stream=AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy:.bufferingOldest(256))
@@ -241,6 +284,7 @@ private func analyzerMicTap(_ pipe:CallAnalyzerAudioPipe)->AVAudioNodeTapBlock{
                         let before=self.transcript.currentText
                         self.transcript.receive(text:String(item.text.characters),start:item.range.start.seconds,end:item.range.end.seconds,final:item.isFinal)
                         if self.transcript.currentText != before {self.lastTextChange=ContinuousClock.now}
+                        barge?.check(self.transcript.currentText,qualified:pipe.bargeQualified)
                     }
                 }catch{
                     guard let self,self.token==id,!Task.isCancelled else{return}
@@ -260,9 +304,12 @@ private func analyzerMicTap(_ pipe:CallAnalyzerAudioPipe)->AVAudioNodeTapBlock{
                     guard self.token==id,!Task.isCancelled else{return}
                     let text=self.transcript.finalText
                     let interrupted = self.pipe?.failed == true
+                    barge?.check(text,qualified:pipe.bargeQualified)
+                    guard self.token==id else{return}
+                    self.lastFinalizedSpeechTail=text.isEmpty ? nil : pipe.quietFor
                     self.stop()
                     if interrupted{failed(.transient("音频输入缓冲中断，请再说一次。",interruptedSpeech:true))}
-                    else if text.isEmpty{failed(.silent())}
+                    else if text.isEmpty || barge?.accepted == false{failed(.silent())}
                     else{result(text)}
                 }catch{
                     guard let self,self.token==id,!Task.isCancelled else{return}
@@ -282,11 +329,21 @@ private func analyzerMicTap(_ pipe:CallAnalyzerAudioPipe)->AVAudioNodeTapBlock{
             }
             ready()
             self.monitor=Task{[weak self] in
+                let began=ContinuousClock.now
                 while !Task.isCancelled{
-                    do{try await Task.sleep(for:.milliseconds(100))}catch{return}
+                    do{try await Task.sleep(for:.milliseconds(barge == nil ? 100:50))}catch{return}
                     guard let self,self.token==id,!self.finishing else{return}
+                    barge?.check(self.transcript.currentText,qualified:pipe.bargeQualified)
+                    guard self.token==id else{return}
                     if pipe.failed{self.stop();failed(.transient("麦克风音频缓冲出现中断。",interruptedSpeech:true));return}
-                    let stable=self.lastTextChange.map{$0.duration(to:ContinuousClock.now)}
+                    let stable=self.lastTextChange.map{$0.duration(to:ContinuousClock.now)},hasText = !self.transcript.currentText.isEmpty
+                    let health=CallCaptureHealth.evaluate(engineRunning:engine.isRunning,captureAge:began.duration(to:ContinuousClock.now),
+                        hardwareAge:pipe.hardwareAge,convertedAge:pipe.convertedAge,needsConversion:true,
+                        voicedBurst:pipe.voicedBurst,lastTextAge:stable,hasText:hasText,automaticEndpoint:true,
+                        allowRecognitionStall:barge == nil || barge?.accepted==true,rotateUnacceptedBarge:barge?.accepted==false)
+                    if let failure=health.failure(interruptedSpeech:hasText || pipe.voicedBurst>=1){
+                        self.stop();failed(failure);return
+                    }
                     if CallTurnEndpoint.shouldFinish(text:self.transcript.currentText,quiet:pipe.quietFor,
                         stable:stable,finalized:self.transcript.isComplete,speechElapsed:pipe.speechDuration) {
                         self.beginFinish(id:id,result:result,failed:failed);return

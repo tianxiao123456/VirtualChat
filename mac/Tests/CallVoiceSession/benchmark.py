@@ -1,7 +1,7 @@
 """Cold-vs-prewarmed test with the same installed weights and inference params.
 Never writes or modifies the installed CLI/config. Uses synthetic text only.
 """
-import json, os, subprocess, time, uuid, pathlib, tempfile, wave, hashlib, struct
+import json, os, subprocess, time, uuid, pathlib, tempfile, wave, hashlib, struct, shutil
 root=pathlib.Path.home()/"VirtualChatVoice"
 python=root/"gpt-env/bin/python"
 helper=pathlib.Path(__file__).resolve().parents[2]/"Resources/voice-setup/call_voice_worker.py"
@@ -13,6 +13,8 @@ with tempfile.TemporaryDirectory(prefix="call-voice-benchmark-") as tmp:
     scratch=pathlib.Path(tmp)
     # Compare isolated cold initialization, without doing the warmup utterance.
     cold=scratch/"cold.py"
+    companion=helper.with_name("cooperative_cancel.py")
+    if companion.exists():shutil.copy2(companion,scratch/companion.name)
     source=helper.read_text(encoding="utf-8")
     assert source.count('generate("你好。")')==1
     cold.write_text(source.replace('generate("你好。")','pass'),encoding="utf-8")

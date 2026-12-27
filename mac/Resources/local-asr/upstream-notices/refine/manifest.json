@@ -1,0 +1,32 @@
+{
+  "model": "SenseVoiceSmall INT8 ONNX",
+  "conversion": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+  "conversion_revision": "6a65851692da9706cbddfac66ea9b96ebb1dee21",
+  "source": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+  "original": "https://www.modelscope.cn/models/iic/SenseVoiceSmall",
+  "license": "FunASR Model Open Source License v1.1 with official SenseVoiceSmall commercial-use clarification",
+  "license_source": "https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md",
+  "publisher_model_sha256_verified": true,
+  "assets": {
+    "model.int8.onnx": {
+      "bytes": 239233841,
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+    },
+    "CONVERTER-LICENSE.txt": {
+      "bytes": 71,
+      "sha256": "221c6df10b0931a5629adad671ea48fb7747e034c414b6d2bfa275bc3dd4ea17"
+    },
+    "SenseVoiceSmall-MODEL-LICENSE.md": {
+      "bytes": 9525,
+      "sha256": "43e61671aac902b3b60ca4f86f66c0e2b682f1326140ff3a7a7f602b184d8f91"
+    },
+    "tokens.txt": {
+      "bytes": 315894,
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+    },
+    "ATTRIBUTION.txt": {
+      "bytes": 916,
+      "sha256": "f633c90904bab70929c4d1bfe9df894c09dceaeadcd97c8b043b159842e07085"
+    }
+  }
+}

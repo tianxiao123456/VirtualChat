@@ -1,0 +1,12 @@
+SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group.
+Original model: https://www.modelscope.cn/models/iic/SenseVoiceSmall
+Official model license and commercial-use clarification: https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md
+FunASR Model Open Source License v1.1: https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE
+Converted to ONNX INT8 by k2-fsa / sherpa-onnx, csukuangfj:
+https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/6a65851692da9706cbddfac66ea9b96ebb1dee21
+Official Sherpa integration docs:
+https://k2-fsa.github.io/sherpa/onnx/sense-voice/pretrained.html
+The model and token files are supplied unchanged from the pinned conversion.
+Model weights are governed by the FunASR Model Open Source License v1.1 and
+SenseVoiceSmall clarification, not the Apache 2.0 sherpa-onnx runtime license.
+No training or test recordings are included.

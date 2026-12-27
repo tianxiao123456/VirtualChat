@@ -10,9 +10,17 @@ struct VoiceCallPage: View {
     let voice:String
     let voiceProfile:CustomVoiceProfile?
     let voiceReady:Bool
+    var ttsPreferences:GoogleTTSPreferences = .init()
     let volume:Float
     let blocked:Bool
     let onSettings:()->Void
+    var floatingCaptionVisible=false
+    var onShowCaptionHere:(()->Void)?=nil
+    var captionStartedAt:ContinuousClock.Instant?=nil
+    var onRestoreFloatingCaption:(()->Void)?=nil
+    @AppStorage(CallBallPreference.computerUseKey) private var computerUseEnabled=false
+    @AppStorage("studio.asr.language.v1") private var asrLanguage="zh"
+    @AppStorage(CallBallPreference.enabledKey) private var floatingBallEnabled=true
     @AppStorage("studio.call.providers.v1") private var providerData=Data()
     @AppStorage("studio.call.selectedProvider") private var selection="current"
     @AppStorage("studio.call.currentLowReasoning") private var currentLow=false
@@ -20,6 +28,8 @@ struct VoiceCallPage: View {
     @State private var confirmRemoval=false
     @State private var confirmMigration=false
     @State private var issue=""
+    @State private var typedDraft=""
+    @Namespace private var callMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var providers:[CallProvider] { (try? JSONDecoder().decode([CallProvider].self,from:providerData)) ?? [] }
@@ -43,9 +53,23 @@ struct VoiceCallPage: View {
     private var title:String {selected?.name ?? sharedSelection.map{$0.0.name+" · "+$0.1.model} ?? "当前 API"}
     @Environment(\.studioTone) private var studioTone
     private var accent:Color {studioTone.accent(scheme)}
+    // The timer is set only after the voicebank prewarm completes. Keeping the
+    // visual state keyed to it avoids moving the avatar during the ring.
+    private var connected:Bool {call.started != nil}
+    private var connectionMotion:Animation? {
+        reduceMotion ? nil : .timingCurve(0.22,0.82,0.24,1,duration:0.46)
+    }
     var body:some View {
         VStack(spacing:0) {
-            HStack {
+            HStack(spacing:12) {
+                if connected {
+                    HStack(spacing:9) {
+                        callMark(size:42)
+                        Text("VirtualChat 伙伴").font(.headline.weight(.semibold)).lineLimit(1)
+                    }
+                    .accessibilityElement(children:.combine)
+                    .transition(.identity)
+                }
                 Menu {
                     Button {selection="current";issue=""} label:{
                         Label("当前陪聊 API",systemImage:selection=="current" ? "checkmark.circle.fill" : "circle")
@@ -75,29 +99,59 @@ struct VoiceCallPage: View {
                 } label:{
                     HStack(spacing:7) {
                         Image(systemName:"server.rack")
-                        Text(title).font(.callout.weight(.medium)).lineLimit(1)
+                        Text(title).font(.callout.weight(.medium)).lineLimit(1).frame(maxWidth:210)
                     }.padding(.horizontal,6)
                 }.menuStyle(.borderlessButton).fixedSize().disabled(call.active)
                     .accessibilityLabel("选择通话 API 服务")
                     .studioTip("选择服务和快速模型 · 通话中不能切换")
                 Spacer()
+                if computerUseEnabled {computerUseMenu}
                 if call.active {
                     Label("语音通话",systemImage:"lock.circle.fill").font(.caption.weight(.medium)).foregroundStyle(accent)
                 } else {
                     Button(action:onSettings){Image(systemName:"gearshape")}.buttonStyle(StudioQuietButtonStyle())
                         .studioTip("声库及 API 设置").accessibilityLabel("通话设置")
                 }
-            }.padding(.horizontal,26).padding(.top,18)
-            Spacer(minLength:12)
-            VStack(spacing:18) {
-                ZStack {
-                    Circle().strokeBorder(accent.opacity(0.13),lineWidth:1).frame(width:176,height:176)
-                    Circle().strokeBorder(accent.opacity(call.active ? 0.27 : 0.07),lineWidth:1).frame(width:153,height:153)
-                    Circle().fill(accent.opacity(call.phase == .speaking || call.phase == .listening ? 0.10 : 0.03)).frame(width:138,height:138)
-                    VirtualChatMark(size:118).shadow(color:accent.opacity(0.17),radius:16,y:6)
+            }.frame(minHeight:42).padding(.horizontal,26).padding(.top,18)
+            // Fixed-height status and control regions leave a single, flexible
+            // viewport. Caption morphs never participate in those stacks.
+            GeometryReader { geometry in
+                let available=geometry.size
+                if connected {
+                    if floatingCaptionVisible {
+                        VStack(spacing:10){
+                            Image(systemName:"bubble.left.and.bubble.right").font(.title2.weight(.medium)).foregroundStyle(accent)
+                            Text("当句字幕显示在悬浮球").font(.callout).foregroundStyle(.secondary)
+                            if let onShowCaptionHere{
+                                Button("改在这里显示",action:onShowCaptionHere)
+                                    .buttonStyle(StudioQuietButtonStyle())
+                            }
+                        }.position(x:available.width/2,y:available.height/2)
+                    }else{
+                        CallCaptionMorph(sentence:call.currentSentence,
+                            runID:call.phase == .speaking ? call.captionRunID:nil,
+                            duration:call.currentSentenceDuration,hint:sentenceHint,
+                            available:available,accent:accent,
+                            surface:studioTone.surface(scheme,.card),
+                            startedAt:captionStartedAt)
+                            .transition(reduceMotion ? .identity : .opacity)
+                    }
+                } else {
+                    let diameter=min(176,max(96,available.height-36))
+                    VStack(spacing:8) {
+                        ZStack {
+                            Circle().strokeBorder(accent.opacity(0.13),lineWidth:1).frame(width:diameter,height:diameter)
+                            Circle().strokeBorder(accent.opacity(call.active ? 0.27 : 0.07),lineWidth:1).frame(width:diameter*0.87,height:diameter*0.87)
+                            Circle().fill(accent.opacity(call.active ? 0.10 : 0.03)).frame(width:diameter*0.78,height:diameter*0.78)
+                            callMark(size:diameter*118/176)
+                        }
+                        Text("VirtualChat 伙伴").font(.system(size:25,weight:.semibold,design:.rounded))
+                    }
+                    .position(x:available.width/2,y:available.height/2)
+                    .transition(.identity)
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration:0.35),value:call.phase)
-                Text("VirtualChat 伙伴").font(.system(size:28,weight:.semibold,design:.rounded))
+            }
+            VStack(spacing:7) {
                 if let started=call.started {
                     TimelineView(.periodic(from:started,by:1)) { context in
                         let seconds=max(0,Int(context.date.timeIntervalSince(started)))
@@ -109,11 +163,11 @@ struct VoiceCallPage: View {
                 }
                 HStack(spacing:8) {
                     Circle().fill(call.phase == .paused ? Color.orange : (call.active ? accent : Color.secondary.opacity(0.5))).frame(width:7,height:7)
-                    Text(LocalizedStringKey(call.status)).font(.callout.weight(.medium))
+                    Text(LocalizedStringKey(call.status)).font(.callout.weight(.medium)).help(call.latestLatency?.tooltip ?? "通话状态")
                 }.foregroundStyle(.secondary)
                 if !call.warning.isEmpty || !issue.isEmpty {
                     Text(issue.isEmpty ? call.warning : issue).font(.caption).foregroundStyle(.orange)
-                        .multilineTextAlignment(.center).frame(maxWidth:390)
+                        .multilineTextAlignment(.center).lineLimit(2).frame(maxWidth:390)
                 }
                 if call.active,call.phase == .paused,let help=call.recognitionHelp {
                     Button(help == .dictation ? "打开系统听写设置" : (help == .microphone ? "打开麦克风权限" : "打开语音识别权限")) {
@@ -127,14 +181,10 @@ struct VoiceCallPage: View {
                     }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                 }
                 if call.active,!call.heardText.isEmpty,call.phase == .thinking {
-                    Text("已识别："+String(call.heardText.prefix(100))).font(.caption).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth:360)
-                }
-                if call.active,!call.replyText.isEmpty,[.synthesizing,.speaking,.paused].contains(call.phase){
-                    Text(String(call.replyText.prefix(160))).font(.caption).foregroundStyle(.secondary).lineLimit(3).frame(maxWidth:370)
+                    Text((call.lastInputWasTyped ? "你：" : "已识别：")+String(call.heardText.prefix(100))).font(.caption).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth:360)
                 }
                 if call.canSkip{Button("跳过本轮"){call.interrupt()}.buttonStyle(.borderless).font(.caption)}
-            }
-            Spacer(minLength:12)
+            }.frame(height:102,alignment:.top)
             VStack(spacing:15) {
                 HStack(spacing:24) {
                     if call.active {
@@ -144,29 +194,65 @@ struct VoiceCallPage: View {
                             control("play.fill",label:call.retryTitle,color:accent,action:call.resume)
                         } else if [.thinking,.synthesizing,.speaking].contains(call.phase) {
                             control("forward.end.fill",label:"打断回复",color:accent,action:call.interrupt)
+                        } else {
+                            Color.clear.frame(width:54,height:54).accessibilityHidden(true)
                         }
                     } else {
+                        Color.clear.frame(width:54,height:54).accessibilityHidden(true)
                         control("phone.fill",label:"开始语音通话",color:accent,prominent:true,action:start)
                             .opacity(blocked ? 0.6:1)
+                        Color.clear.frame(width:54,height:54).accessibilityHidden(true)
                     }
+                }.frame(height:72)
+                if connected {
+                    HStack(spacing:8){
+                        TextField("输入文字代替说话…",text:$typedDraft)
+                            .textFieldStyle(.plain).onSubmit(sendTypedTurn)
+                            .accessibilityIdentifier("call.typedInput")
+                        Button(action:sendTypedTurn){
+                            Image(systemName:"arrow.up.circle.fill").font(.title3)
+                        }.buttonStyle(.plain).foregroundStyle(accent)
+                            .disabled(!typedDraftValid)
+                            .accessibilityLabel("发送通话文字").accessibilityIdentifier("call.sendTyped")
+                    }
+                    .padding(.horizontal,12).padding(.vertical,6).frame(maxWidth:340)
+                    .background(.thinMaterial,in:Capsule())
+                    .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.22),lineWidth:1))
+                    if typedDraft.count>4000 {Text("最多输入 4000 个字符").font(.caption2).foregroundStyle(.secondary)}
                 }
                 // A short, visible disclosure before joining; no audio is sent.
                 VStack(spacing:4) {
                     Text("本机识别 · 文字发送至 \(host)").font(.caption).foregroundStyle(.secondary)
                     if call.phase == .listening {Text("自然说话，停顿后自动回复").font(.caption2).foregroundStyle(.secondary)}
 
-                    if #available(macOS 26.0, *), !call.active || call.phase == .connecting {
-                        Text("新版设备端识别 · 首次可能需下载 Apple 中文模型资源").font(.caption2).foregroundStyle(.secondary)
+                    if !call.active || call.phase == .connecting {
+                        if LocalASREnginePreference.usesLocal && LocalASRSession.isAvailable{
+                            Text(LocalizedStringKey(asrLanguage == "bilingual" ? "本地中英流式识别 · 音频不上云":"本地轻量流式识别 · 音频不上云")).font(.caption2).foregroundStyle(.secondary)
+                        }else if #available(macOS 26.0, *){
+                            Text("Apple 设备端识别 · 首次可能需下载语言资源").font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     if !call.active {
-                        Text(voiceReady ? (config.model.isEmpty ? "请先选择 API 快速模型" : config.model) : "需要先安装并选择本机声库")
+                        Text(voiceReady ? (config.model.isEmpty ? "请先选择 API 快速模型" : config.model) : "请先选择可用的本地声库或 Google TTS")
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
-                }.multilineTextAlignment(.center)
+                }.multilineTextAlignment(.center).frame(height:50,alignment:.top)
             }.padding(.bottom,26)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .onDisappear{call.hangUp()}
+        .animation(connectionMotion,value:connected)
+        .onChange(of:connected){_,isConnected in if !isConnected{typedDraft=""}}
+        .onAppear{
+            call.setComputerUseEnabled(computerUseEnabled)
+            if computerUseEnabled{call.refreshComputerApplications()}
+        }
+        .onChange(of:computerUseEnabled){_,enabled in
+            call.setComputerUseEnabled(enabled)
+            if enabled{call.refreshComputerApplications()}
+        }
+        .sheet(item:Binding(get:{call.computerApproval},set:{_ in})) { approval in
+            CallComputerApprovalSheet(call:call,approval:approval)
+        }
         .sheet(isPresented:$adding) { CallProviderForm(count:providers.count,onSave:add) }
         .confirmationDialog("迁移旧版通话 API Key？",isPresented:$confirmMigration,titleVisibility:.visible) {
             Button("取消",role:.cancel){}
@@ -176,6 +262,56 @@ struct VoiceCallPage: View {
             Button("取消",role:.cancel){}
             Button("移除",role:.destructive){remove()}
         } message:{Text("仅移除本应用的通话服务配置与该服务密钥，不影响原 API 账户。")}
+    }
+    private var computerUseMenu:some View{
+        Menu {
+            if let target=call.computerSelected{
+                Text("当前目标："+target.name)
+            }else{Text("尚未选择目标应用")}
+            Divider()
+            if call.computerApplications.isEmpty{Text("没有正在运行的受支持应用")}
+            ForEach(call.computerApplications){target in
+                Button{call.selectComputerTarget(target)}label:{
+                    Label(target.name,systemImage:call.computerSelected==target ? "checkmark.circle.fill":"circle")
+                }
+            }
+            Button("取消选择"){call.selectComputerTarget(nil)}.disabled(call.computerSelected==nil)
+            Button("刷新目标应用和权限"){call.refreshComputerApplications()}
+            Divider()
+            if call.computerTrusted{Text("macOS 辅助功能已授权")}
+            else{Button("打开辅助功能授权…"){call.requestComputerPermission()}}
+            if floatingBallEnabled && !floatingCaptionVisible,call.active,let onRestoreFloatingCaption{
+                Divider();Button("恢复悬浮球字幕",action:onRestoreFloatingCaption)
+            }
+        }label:{
+            Image(systemName:call.computerSelected==nil ? "cursorarrow.rays":"cursorarrow.motionlines")
+                .foregroundStyle(call.computerTrusted && call.computerSelected != nil ? accent:.secondary)
+                .help(call.computerSelected.map{"电脑操作："+$0.name} ?? "选择电脑操作目标")
+        }.menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("选择电脑操作目标及授权")
+            .studioTip("电脑操作 · 选择应用及授权")
+    }
+    private func callMark(size:CGFloat)->some View {
+        VirtualChatMark(size:size)
+            .shadow(color:accent.opacity(connected ? 0.10 : 0.17),radius:connected ? 5 : 16,y:connected ? 2 : 6)
+            .matchedGeometryEffect(id:"voice-call-avatar",in:callMotion,properties:.frame)
+            .transition(.identity)
+    }
+    private var typedDraftValid:Bool {
+        !typedDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && typedDraft.count<=4000
+    }
+    private func sendTypedTurn(){
+        if call.submitTypedTurn(typedDraft){typedDraft=""}
+    }
+    private var sentenceHint:String {
+        if call.muted{return "麦克风已静音"}
+        switch call.phase {
+        case .thinking,.synthesizing:return "正在准备回复"
+        case .paused:return "通话已暂停"
+        case .recovering:return "正在恢复识别"
+        case .speaking:return "正在说话"
+        default:return "等待你说话"
+        }
     }
     private func control(_ symbol:String,label:String,color:Color,prominent:Bool=false,action:@escaping()->Void)->some View {
         Button(action:action) {
@@ -190,8 +326,8 @@ struct VoiceCallPage: View {
         issue=""
         guard selection=="current" || selected != nil || sharedSelection != nil else{issue="已保存的通话服务不存在，请重新选择。";return}
         guard !blocked else{issue="请先结束其他语音播放或工作任务。";return}
-        guard voiceReady else{issue="声库尚未就绪。请在声音设置选择可用声库。";return}
-        guard volume.isFinite,volume>0 else{issue="App 输出音量为 0%，请在声音设置调高。";return}
+        guard voiceReady else{issue="请先在语音设置安装本地声库，或选择 Google TTS。";return}
+        guard CallVolumePreference.valid(volume) else{issue="通话音量超出有效范围。";return}
         guard ModelSelection.validModel(config.model) else{issue="请先选择有效的快速模型。";return}
         do {
             let key: String
@@ -204,7 +340,7 @@ struct VoiceCallPage: View {
                APIProviderPreset.choices.contains(where:{!APIExtras.credentialDestinationChanged(from:$0.baseURL,to:config.baseURL)}){
                 throw CallError("该官方服务需要 API Key，请配置当前服务或重新添加通话服务。")
             }
-            call.start(.init(settings:config,key:key,persona:persona,voice:voice,profile:voiceProfile,volume:volume))
+            call.start(.init(settings:config,key:key,persona:persona,voice:voice,profile:voiceProfile,volume:volume,computerUseEnabled:computerUseEnabled,ttsPreferences:ttsPreferences))
         }catch{issue=error.localizedDescription}
     }
     private func migrateSelected(){
@@ -235,6 +371,34 @@ struct VoiceCallPage: View {
             try CallKeychain.remove(selected.id,baseURL:selected.baseURL)
             providerData=next;selection="current";issue=""
         }catch{issue=error.localizedDescription}
+    }
+}
+private struct CallComputerApprovalSheet:View {
+    @ObservedObject var call:VoiceCallModel
+    let approval:CallComputerApproval
+    var body:some View{
+        VStack(alignment:.leading,spacing:14){
+            HStack(spacing:10){
+                Image(systemName:"exclamationmark.shield").font(.title2).foregroundStyle(.orange)
+                VStack(alignment:.leading,spacing:3){
+                    Text(verbatim:approval.title).font(.headline)
+                    Text("仅批准此项操作；每次读取、操作及结果发送需要单独确认。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            ScrollView{
+                Text(verbatim:approval.description).font(.system(.body,design:.monospaced))
+                    .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+            }.frame(height:225).padding(10).background(.quaternary,in:RoundedRectangle(cornerRadius:12))
+            HStack{
+                Button(call.muted ? "取消静音":"静音"){call.toggleMute()}
+                Button("挂断",role:.destructive){call.hangUp()}
+                Spacer()
+                Button("拒绝",role:.cancel){call.denyComputer(approval.id)}
+                Button(approval.confirmLabel){call.approveComputer(approval.id)}
+                    .buttonStyle(.borderedProminent)
+            }.buttonBorderShape(.capsule)
+        }.padding(24).frame(width:540).interactiveDismissDisabled(true)
     }
 }
 private struct CallProviderForm:View {

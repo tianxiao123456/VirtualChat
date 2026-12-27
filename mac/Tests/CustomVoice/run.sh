@@ -1,6 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
-ROOT="${0:A:h:h:h}"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/virtualchat-voice-smoke.XXXXXX")"
 trap '/bin/rm -rf "$TMP"' EXIT
 APP="$TMP/Smoke.app"
@@ -14,5 +14,5 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-xcrun swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -parse-as-library "$ROOT/Sources/CustomVoice.swift" "$ROOT/Tests/CustomVoice/Smoke.swift" -o "$APP/Contents/MacOS/Smoke"
+xcrun swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -parse-as-library "$ROOT/Sources/CustomVoice.swift" "$ROOT/Sources/VoiceEngine.swift" "$ROOT/Tests/CustomVoice/Smoke.swift" -o "$APP/Contents/MacOS/Smoke"
 "$APP/Contents/MacOS/Smoke" "$@"

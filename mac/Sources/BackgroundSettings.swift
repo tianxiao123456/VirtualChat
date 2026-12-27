@@ -35,13 +35,21 @@ enum BackgroundStore {
         guard let item = chosen(pref) else { return nil }
         return Bundle.main.resourceURL?.appendingPathComponent("Backgrounds").appendingPathComponent(item.file)
     }
-    private static let imageCache = NSCache<NSString,NSImage>()
+    // Bounds decoded memory, not compressed file size. The two entries are
+    // the active background and at most one settings preview.
+    private static let imageCache: NSCache<NSString,NSImage> = {
+        let cache=NSCache<NSString,NSImage>();cache.countLimit=2;cache.totalCostLimit=20*1024*1024
+        return cache
+    }()
+    static func trimDecodedCache() { imageCache.removeAllObjects() }
     static func image(_ pref: BackgroundPref) -> NSImage? {
         guard let u = url(pref) else { return nil }
         let key = u.path as NSString
         if let found = imageCache.object(forKey: key) { return found }
-        guard let image = NSImage(contentsOf: u) else { return nil }
-        imageCache.setObject(image, forKey: key)
+        guard let source=CGImageSourceCreateWithURL(u as CFURL,[kCGImageSourceShouldCache:false] as CFDictionary),
+              let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:2000,kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{return nil}
+        let image=NSImage(cgImage:cg,size:NSSize(width:CGFloat(cg.width),height:CGFloat(cg.height)))
+        imageCache.setObject(image,forKey:key,cost:cg.bytesPerRow*cg.height)
         return image
     }
     static func importImage(_ url: URL) throws -> String {

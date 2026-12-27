@@ -109,8 +109,9 @@ struct VoiceLibraryView: View {
 
     private var results: [VoiceLibraryItem] {
         let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let favoriteNames = onlyFavorites ? favorites : []
         var filtered = entries.filter { entry in
-            (!onlyFavorites || favorites.contains(entry.filename)) &&
+            (!onlyFavorites || favoriteNames.contains(entry.filename)) &&
             (needle.isEmpty || entry.filename.localizedCaseInsensitiveContains(needle) || entry.kind.localizedCaseInsensitiveContains(needle))
         }
         if oldestFirst { filtered.reverse() }
@@ -120,7 +121,9 @@ struct VoiceLibraryView: View {
     private var accent: Color { StudioTheme.accent(scheme) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        let visible = results
+        let favoriteNames = favorites
+        return VStack(alignment: .leading, spacing: 18) {
             header
             filters
             if !failure.isEmpty {
@@ -136,12 +139,12 @@ struct VoiceLibraryView: View {
                     Text("正在读取本机语音记录…").foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity)
                 Spacer()
-            } else if results.isEmpty {
+            } else if visible.isEmpty {
                 emptyState
             } else {
                 ScrollView {
                     LazyVStack(spacing: 9) {
-                        ForEach(results) { entry in row(entry) }
+                        ForEach(visible) { entry in row(entry, saved:favoriteNames.contains(entry.filename)) }
                     }
                     .padding(.bottom, 8)
                 }
@@ -238,7 +241,7 @@ struct VoiceLibraryView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func row(_ entry: VoiceLibraryItem) -> some View {
+    private func row(_ entry: VoiceLibraryItem, saved: Bool) -> some View {
         HStack(spacing: 12) {
             Button {
                 checked(entry, perform: onPlay)
@@ -273,7 +276,6 @@ struct VoiceLibraryView: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 4)
-            let saved = favorites.contains(entry.filename)
             Button {
                 toggleFavorite(entry)
             } label: {

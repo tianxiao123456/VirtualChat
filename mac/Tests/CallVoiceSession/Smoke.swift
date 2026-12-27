@@ -4,17 +4,34 @@ import AVFoundation
 @main struct CallVoiceSessionSmoke {
     static func main() async throws {
         let helper=URL(fileURLWithPath:CommandLine.arguments[1])
-        let fm=FileManager.default
-        let root=fm.temporaryDirectory.appendingPathComponent("virtualchat-voice-fixture-"+UUID().uuidString)
-        try fm.createDirectory(at:root.appendingPathComponent("gpt-env/bin"),withIntermediateDirectories:true)
-        defer{try? fm.removeItem(at:root)}
-        try fm.createDirectory(at:root.appendingPathComponent("GPT-SoVITS"),withIntermediateDirectories:true)
-        let python=root.appendingPathComponent("gpt-env/bin/python")
-        try Data("#!/bin/sh\nexec /usr/bin/python3 \"$@\"\n".utf8).write(to:python)
-        try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:python.path)
-        let s=CallVoiceSession(version:"e4",helper:helper,runtimeRoot:root)
+        // Compare a synthetic PID-marked wave, not private runtime internals.
+        func workerMarker(_ session:CallVoiceSession)async throws->Data{
+            let wav=try await session.synthesize(text:"进程测试",timeout:10)
+            defer{try? FileManager.default.removeItem(at:wav)}
+            return try Data(contentsOf:wav)
+        }
+        let idle=CallVoiceSession(version:"e4",helper:helper,idleTimeout:0.5)
+        defer{idle.close()}
+        let before=try await workerMarker(idle)
+        idle.setCallActive(true)
+        try await Task.sleep(for:.milliseconds(850))
+        let pinned=try await workerMarker(idle);precondition(before==pinned)
+        print("PASS active call stays resident beyond idle deadline")
+        idle.setCallActive(false)
+        try await Task.sleep(for:.milliseconds(1050))
+        let after=try await workerMarker(idle);precondition(after != pinned)
+        print("PASS idle expiry reaps worker and next render restarts")
+        let busy=try await idle.synthesize(text:"慢速合成",timeout:10)
+        try FileManager.default.removeItem(at:busy)
+        let afterBusy=try await workerMarker(idle);precondition(afterBusy==after)
+        print("PASS in-flight render survives idle timeout and retains worker")
+        let s=CallVoiceSession(version:"e4",helper:helper)
         defer{s.close()}
         s.prewarm()
+        try await s.waitUntilReady(timeout:10)
+        print("PASS actual ready handshake")
+        try await s.waitUntilReady(timeout:10)
+        print("PASS resident readiness reused")
         for n in 1...2{
             let wav=try await s.synthesize(text:"合成测试\(n)",timeout:10)
             defer{try? FileManager.default.removeItem(at:wav)}
@@ -37,9 +54,11 @@ import AVFoundation
             print("PASS bounded timeout: \(error.localizedDescription)")
         }
         s.close()
+        do{try await s.waitUntilReady(timeout:10);fatalError("closed worker unexpectedly ready")}
+        catch is CancellationError{print("PASS closed readiness blocked")}
         do{_ = try await s.synthesize(text:"关闭测试",timeout:10);fatalError("closed worker unexpectedly rendered")}
         catch is CancellationError{print("PASS close blocks future rendering")}
-        let h=CallVoiceSession(version:"e4",helper:helper,runtimeRoot:root)
+        let h=CallVoiceSession(version:"e4",helper:helper)
         h.prewarm()
         let queued=Task{try await h.synthesize(text:"等待测试",timeout:20)}
         try await Task.sleep(for:.milliseconds(200))

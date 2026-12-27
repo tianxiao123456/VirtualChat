@@ -6,6 +6,14 @@ import Darwin
 /// Runs one model process at a time. Input is never sent to any TTS service.
 enum VoiceEngine {
     private static let lane = DispatchQueue(label: "local.virtualchat.voice-inference", qos: .userInitiated)
+    /// Data paths belong to the bundled voice runtime and the owner's
+    /// existing voice installation, never an API or system-wide dependency.
+    static func nltkDataPath(root: URL) -> String {
+        let local = root.appendingPathComponent("gpt-env/nltk_data").path
+        let bundled = Bundle.main.resourceURL?.appendingPathComponent("voice-setup/nltk_data").path
+        return [bundled, Optional(local)].compactMap { $0 }.joined(separator: ":")
+    }
+
     private struct VoiceError: LocalizedError {
         let reason: String
         var errorDescription: String? { reason }
@@ -93,7 +101,8 @@ enum VoiceEngine {
             "PATH": fm.homeDirectoryForCurrentUser.path + "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "LANG": "en_US.UTF-8", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
             "PYTHONPATH": gpt + "/GPT_SoVITS:" + gpt, "version": "v2",
-            "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
+            "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_DATASETS_OFFLINE":"1",
+            "NLTK_DATA": nltkDataPath(root: root),
             "HF_HOME": path("cache/huggingface"), "TORCH_HOME": path("cache/torch"),
             "NUMBA_CACHE_DIR": path("cache/numba"), "MPLCONFIGDIR": path("cache/matplotlib"),
             "TMPDIR": path("temp"), "OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4", "OPENBLAS_NUM_THREADS": "4"

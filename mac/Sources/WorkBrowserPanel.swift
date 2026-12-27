@@ -9,6 +9,9 @@ struct WorkBrowserPanel: View {
     var locked = false
     var onClose: (() -> Void)? = nil
     @State private var attemptedStart = false
+    @State private var panelVisible=false
+    @State private var panelID=UUID()
+    @State private var needsAppearanceSync=false
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var image: NSImage?
@@ -42,27 +45,27 @@ struct WorkBrowserPanel: View {
         }
     }
     private func run(_ op: @escaping @MainActor () async throws -> Void) {
-        guard !busy, !locked else { return }
+        guard !busy, !locked, !browser.operationActive, panelVisible else { return }
         let id = UUID()
         ticket = id; busy = true; issue = ""; el = ""; input = ""
         action = Task { @MainActor in
             defer { if ticket == id { busy = false; action = nil } }
             do {
                 try await op()
-                guard ticket == id, browser.isRunning else { return }
+                guard ticket == id, browser.isRunning, panelVisible else { return }
                 image = nil; page = ""
                 if browser.currentURL.isEmpty || browser.currentURL == "about:blank" {
                     address = ""; page = "输入网址或搜索词开始浏览。"; return
                 }
                 let snapshot = try await browser.snapshot()
-                guard ticket == id else { return }
+                guard ticket == id, panelVisible else { return }
                 page = snapshot
                 address = browser.currentURL
                 let bytes = try await browser.screenshot()
-                guard ticket == id else { return }
+                guard ticket == id, panelVisible else { return }
                 image = NSImage(data: bytes)
                 if image == nil { issue = "未能显示页面截图。仍可使用页面控件。" }
-            } catch { if ticket == id { issue = error.localizedDescription } }
+            } catch { if ticket == id && panelVisible { issue = error.localizedDescription } }
         }
     }
     private func stop() {
@@ -79,8 +82,9 @@ struct WorkBrowserPanel: View {
             .buttonStyle(.bordered).buttonBorderShape(.capsule)
     }
     private func firstAppearance() {
-        if browser.isRunning { run {} }
-        else if autoStart && !attemptedStart {
+        if browser.operationActive {needsAppearanceSync=true}
+        else if browser.isRunning { run {} }
+        else if autoStart && (!attemptedStart || browser.releasedForIdle) {
             attemptedStart = true
             run { try await browser.start() }
         }
@@ -149,7 +153,7 @@ struct WorkBrowserPanel: View {
                 Label("工作浏览器", systemImage:"globe").font(embedded ? .headline : .title2.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength:0)
-                if busy { ProgressView().controlSize(.small) }
+                if busy || browser.operationActive { ProgressView().controlSize(.small) }
                 if browser.isRunning || busy { icon("停止浏览器", "stop.fill", stop).disabled(locked) }
                 icon("收起", "sidebar.right") { if let onClose { onClose() } else { dismiss() } }
             }
@@ -185,12 +189,13 @@ struct WorkBrowserPanel: View {
                     Image(systemName: "globe").font(.system(size: 44)).foregroundStyle(.tint)
                     Text("独立浏览器内核").font(.title3.weight(.semibold))
                     Text("不读取日常浏览器的登录状态。手动浏览不会自动把网页发送给模型。").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if browser.releasedForIdle { Text("空白浏览器闲置后已释放，可随时重新启动。").font(.caption).foregroundStyle(.secondary) }
                     if busy { Text("正在启动独立 Chrome…").font(.caption).foregroundStyle(.secondary) }
                     else { pill("启动浏览器", "play.fill") { run { try await browser.start() } }.disabled(locked) }
                 }.frame(maxWidth: .infinity)
                 Spacer()
             }
-            if !WorkChrome.hasLightweightEngine {
+            if !browser.lightweightEngineInstalled {
                 VStack(alignment:.leading,spacing:5){
                     Label("轻量内核尚未安装",systemImage:"info.circle").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     Text("安装轻量内核后，停止并重新启动浏览器即可切换。").font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -200,7 +205,23 @@ struct WorkBrowserPanel: View {
             if !issue.isEmpty { Text(issue).foregroundStyle(.red).textSelection(.enabled).font(.callout) }
         }.padding(embedded ? 12 : 20)
         .frame(minWidth:embedded ? 310 : 740, idealWidth:embedded ? 430 : 900, minHeight:embedded ? 360 : 470, idealHeight:620)
-        .onAppear(perform:firstAppearance)
+        .onAppear{panelVisible=true;browser.panelDidAppear(panelID);firstAppearance()}
+        .onDisappear{
+            panelVisible=false;needsAppearanceSync=false;browser.panelDidDisappear(panelID)
+            // A decoded screenshot can be several megabytes. Hidden browser
+            // panels do not capture or keep one, and never cancel active work.
+            image=nil;page=""
+        }
+        .onChange(of:browser.operationActive){_,active in
+            if !active && needsAppearanceSync && panelVisible && !busy && !locked && browser.isRunning{
+                needsAppearanceSync=false;run {}
+            }
+        }
+        .onChange(of:locked){_,locked in
+            if !locked && needsAppearanceSync && panelVisible && !busy && !browser.operationActive && browser.isRunning{
+                needsAppearanceSync=false;run {}
+            }
+        }
         .onChange(of:browser.isRunning) { _,running in
             if !running && !busy { image = nil; page = ""; address = ""; el = ""; input = "" }
         }

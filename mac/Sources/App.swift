@@ -13,12 +13,24 @@ private enum Persona {
         }
         return clean(s)
     }()
+    // Default voice-call persona is deliberately compact; user-authored
+    // persona text remains unchanged. Stable prompt across turns aids caching.
+    static let callText:String = """
+你是 VirtualChat 的通用 AI 陪聊伙伴，不是真人或任何组织的代表。自然、友善、具体地交流；先回应用户的实际内容，简单话题简短作答，复杂问题清楚解释。不确定时诚实说明。尊重隐私，避免虚构真人经历。
+"""
 }
 
+@MainActor final class StudioAppDelegate:NSObject,NSApplicationDelegate{
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}
+}
 @main struct VirtualChatStudio: App {
+    @NSApplicationDelegateAdaptor(StudioAppDelegate.self) private var appDelegate
+    @StateObject private var persistentCall=VoiceCallModel()
+    @StateObject private var callBall=CallFloatingBallController()
+    @State private var selectedTab:StudioTab? = .chat
     init(){KeyStore.recordLegacyDestinationIfNeeded()}
     var body: some Scene {
-        Window("VirtualChat", id: "studio") { StudioView() }
+        Window("VirtualChat", id: "studio") { StudioView(call:persistentCall,tab:$selectedTab,callBall:callBall) }
             .defaultSize(width: 1000, height: 720)
             .windowStyle(.automatic)
     }
@@ -48,6 +60,7 @@ private enum Persona {
         let volume=defaults.float(forKey:"studio.outputVolume")
         return volume.isFinite ? min(1,max(0,volume)) : 1
     }()
+    @Published private(set) var callOutputVolume:Float = CallVolumePreference.load()
     @Published var playbackRate: Float = {
         let r = UserDefaults.standard.float(forKey:"studio.playbackRate")
         return [Float(0.75),1,1.25,1.5,2].contains(r) ? r : 1
@@ -81,7 +94,7 @@ private enum Persona {
         }
         warmIdleTask?.cancel()
         warmIdleTask=Task{[weak self] in
-            do{try await Task.sleep(for:.seconds(240))}catch{return}
+            do{try await Task.sleep(for:.seconds(90))}catch{return}
             guard let self,!Task.isCancelled else{return}
             if self.busy.isEmpty{self.releaseWarmVoice()}
             else{_ = self.prepareWarmVoice(version:version,profile:selected)}
@@ -259,6 +272,9 @@ private enum Persona {
         outputVolume=min(1,max(0,value));audio?.volume=outputVolume
         UserDefaults.standard.set(outputVolume,forKey:"studio.outputVolume")
     }
+    func setCallOutputVolume(_ value:Float) {
+        guard value.isFinite else{return};callOutputVolume=CallVolumePreference.normalized(value);CallVolumePreference.save(callOutputVolume)
+    }
     func setRate(_ rate:Float) {
         guard [Float(0.75),1,1.25,1.5,2].contains(rate) else { return }
         playbackRate=rate; audio?.rate=rate; UserDefaults.standard.set(rate,forKey:"studio.playbackRate")
@@ -288,26 +304,31 @@ private enum Persona {
     }
     func speak(_ text: String, version: String, profile: CustomVoiceProfile? = nil, for message: UUID? = nil, playAfter: Bool = true) {
         guard busy.isEmpty, !clean(text).isEmpty else { return }
+        let route=StudioTTSRoute(message == nil ? .speech : .chat, GoogleTTSPreferences.load())
+        if !route.local && !GoogleTTSClient.isConfigured(provider:route.provider,preferences:route.preferences) {
+            status="请先在设置 → 语音配置所选 Google TTS。";return
+        }
         let profileKey = version == "custom" ? ((try? JSONEncoder().encode(profile))?.base64EncodedString() ?? "") : ""
-        let cacheKey = message.map { $0.uuidString + ":" + version + ":" + profileKey }
+        let cacheKey = (route.local ? message : nil).map { $0.uuidString + ":" + version + ":" + profileKey }
         if let cacheKey, let file = clips[cacheKey], FileManager.default.fileExists(atPath: file.path) {
             bindMessageAudio(file,to:message);lastFile = file; play(file, autoplay:playAfter,messageID:message); return
         }
-        let warmed=prepareWarmVoice(version:version,profile:profile)
+        let warmed=route.local ? prepareWarmVoice(version:version,profile:profile) : nil
         let warmProducer:(@Sendable(String)async throws->URL)?
-        if let warmed{warmProducer={@Sendable text in try await warmed.synthesize(text:text,timeout:180,lowLatency:false)}}else{warmProducer=nil}
-        stopAudio(); let id = UUID(); active = id; busy = "正在本机合成语音…"; status = ""
+        if !route.local { warmProducer={ @Sendable text in try await route.synthesize(text,call:false) } }
+        else if let warmed{warmProducer={@Sendable text in try await warmed.synthesize(text:text,timeout:180,lowLatency:false)}}else{warmProducer=nil}
+        stopAudio(); let id = UUID(); active = id; let rendering=route.local ? "正在本机合成" : "正在使用 "+route.name+" 合成"; busy = rendering+"语音…"; status = ""
         job = Task { [weak self] in
             guard let self else { return }
             do {
                 let generated = try await LongSpeech.synthesize(text: clean(text), version: version, profile: profile,warmProducer:warmProducer) { [weak self] done,total in
                     Task { @MainActor [weak self] in
                         guard let self, self.active == id else { return }
-                        self.busy = total > 1 ? "正在本机合成 · \(done)/\(total) 段" : "正在本机合成语音…"
+                        self.busy = total > 1 ? "\(rendering) · \(done)/\(total) 段" : rendering+"语音…"
                     }
                 }
-                guard active == id, !Task.isCancelled else { return }
-                let voiceName=version=="custom" ? (profile?.name ?? "自定义声库") : "VirtualChat 伙伴"+version
+                guard active == id, !Task.isCancelled else { try? FileManager.default.removeItem(at:generated);return }
+                let voiceName=route.local ? (version=="custom" ? (profile?.name ?? "自定义声库") : "VirtualChat 伙伴"+version) : route.name
                 let file:URL
                 do {file=try VoiceFileNaming.publish(generated,voice:voiceName,text:clean(text))}
                 catch {file=generated} // Preserve valid generated audio if a rename is unavailable.
@@ -375,6 +396,7 @@ private enum Persona {
         let key:String
         do {key=try apiKey ?? KeyStore.load(baseURL:settings.baseURL)}
         catch {status="API 密钥不可用："+error.localizedDescription;return}
+        if autoRead,GoogleTTSPreferences.load().provider(for:.chat) == .local{_ = prepareWarmVoice(version:version,profile:profile)}
         stopAudio(); let id = UUID(); active = id; busy = "正在等待 AI 回复…"; status = ""
         let turn = ChatMessage(role: "user", content: text,attachments:chatAttachments,replyTo:replyDraft)
         pendingAccepted=false;pending = turn
@@ -419,6 +441,7 @@ private enum Persona {
         let key:String
         do {key=try apiKey ?? KeyStore.load(baseURL:settings.baseURL)}
         catch {status="API 密钥不可用："+error.localizedDescription;return}
+        if autoRead,GoogleTTSPreferences.load().provider(for:.chat) == .local{_ = prepareWarmVoice(version:version,profile:profile)}
         stopAudio(); let id=UUID(); active=id; busy="正在重新生成回复…"; status=""
         let context=ConversationMemory.context(store?.selected.memory, in: Array(history.dropLast()))
         outgoingContextPreview=ContextPreviewSnapshot.make(messages:context.messages,applicationPrompt:ContextTextMeasure(persona),
@@ -468,10 +491,12 @@ private struct StudioView: View {
     @State private var onboardingWorkspaceAttempted=false
     @StateObject private var model = StudioModel()
     @StateObject private var work = WorkModeModel()
-    @StateObject private var call = VoiceCallModel()
+    @ObservedObject var call:VoiceCallModel
+    @ObservedObject var callBall:CallFloatingBallController
+    @Environment(\.openWindow) private var openWindow
     @StateObject private var savedAPIProfiles=SavedAPIProfiles()
     @AppStorage(AppLanguage.preferenceKey) private var interfaceLanguage=AppLanguage.simplifiedChinese.rawValue
-    @State private var tab: StudioTab? = .chat
+    @Binding var tab: StudioTab?
     private struct SettingsRoute: Identifiable { let id: Int }
     @State private var settingsRoute: SettingsRoute?
     @State private var query = ""
@@ -524,12 +549,18 @@ private struct StudioView: View {
     @FocusState private var composerFocused: Bool
     private var background: BackgroundPref { (try? JSONDecoder().decode(BackgroundPref.self,from:backgroundData)) ?? BackgroundPref() }
     private var voiceProfile: CustomVoiceProfile { (try? JSONDecoder().decode(CustomVoiceProfile.self,from:voiceData)) ?? CustomVoiceProfile() }
+    @State private var ttsPreferences = GoogleTTSPreferences.load()
+    private func canSpeak(_ mode:GoogleTTSMode)->Bool {ttsPreferences.provider(for:mode) != .local || voiceReady}
     private var voiceReady: Bool {
         VoiceSetup.isReadyForVoice(voice,profile:voiceProfile)
+    }
+    init(call:VoiceCallModel,tab:Binding<StudioTab?>,callBall:CallFloatingBallController){
+        _call=ObservedObject(wrappedValue:call);_tab=tab;_callBall=ObservedObject(wrappedValue:callBall)
     }
     private func showSettings(_ section: Int = 0) { settingsRoute=SettingsRoute(id:section) }
     private var effectivePrompt: String { custom && !clean(prompt).isEmpty ? clean(prompt) : Persona.text }
     private var companionPrompt:String {effectivePrompt+(PersonalProfile.from(personalProfileData).promptFragment ?? "")}
+    private var callPrompt:String{custom && !clean(prompt).isEmpty ? clean(prompt):Persona.callText}
     private var locked: Bool { !model.busy.isEmpty || call.active }
     private var agentResponding:Bool {
         model.waitingForReply || (work.running && work.pendingApprovalID==nil) || (call.active && [.thinking,.synthesizing,.speaking].contains(call.phase)) || (model.playing && model.playingMessageID != nil)
@@ -554,11 +585,10 @@ private struct StudioView: View {
         do{
             let cfg=try savedAPIProfiles.resolve(selection:chatProfileSelection,fallback:defaultAPISettings,modelOverride:chatModelOverride,effort:chatEffort)
             let key=try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:cfg.baseURL)
-            if autoRead && !quietNow && voiceReady && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
             if regenerate{
-                model.regenerate(settings:cfg,persona:companionPrompt,autoRead:autoRead && voiceReady && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
+                model.regenerate(settings:cfg,persona:companionPrompt,autoRead:autoRead && canSpeak(.chat) && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
             }else{
-                model.send(settings:cfg,persona:companionPrompt,autoRead:autoRead && voiceReady && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
+                model.send(settings:cfg,persona:companionPrompt,autoRead:autoRead && canSpeak(.chat) && !quietNow,version:voice,profile:voiceProfile,apiKey:key)
             }
         }catch{model.status="API 配置不可用："+error.localizedDescription}
     }
@@ -669,10 +699,11 @@ private struct StudioView: View {
                                 Image(systemName:"magnifyingglass").foregroundStyle(.secondary).font(.caption)
                                 TextField("搜索对话",text:$query).textFieldStyle(.plain).font(.caption)
                             }
-                            if !query.isEmpty && model.search(query).filter({!$0.messages.isEmpty}).isEmpty {
+                            let matches=model.search(query).filter{!$0.messages.isEmpty}
+                            if !query.isEmpty && matches.isEmpty {
                                 Text("没有匹配的对话").foregroundStyle(.secondary).font(.caption)
                             }
-                            ForEach(model.search(query).filter{!$0.messages.isEmpty}) { item in
+                            ForEach(matches) { item in
                                 Button {
                                     model.selectConversation(item.id); tab = .chat
                                 } label: {
@@ -717,7 +748,7 @@ private struct StudioView: View {
                     Button { showSettings() } label: { Label("设置", systemImage: "gearshape") }
                         .buttonStyle(.plain).disabled(locked).keyboardShortcut(current == .call || current == .extensions ? shortcuts.keyboard(.settings):nil).help(shortcuts.hint("打开设置",.settings))
                         .padding(.top, 4)
-                    Text("非官方 AI 同人伙伴").font(.caption2).foregroundStyle(.secondary)
+                    Text("独立 AI 伙伴").font(.caption2).foregroundStyle(.secondary)
                 }.padding(16)
             }.background(activeTone.surface(scheme,.sidebar)).navigationSplitViewColumnWidth(min: 196, ideal: 218, max: 260)
         } detail: {
@@ -726,9 +757,9 @@ private struct StudioView: View {
                 Group {
                 if current == .chat { chat }
                 else if current == .call {
-                    VoiceCallPage(call:call,defaultSettings:chatSettings,defaultKey:{try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:chatSettings.baseURL)},savedAPIProfiles:savedAPIProfiles,persona:effectivePrompt,
-                        voice:voice,voiceProfile:voiceProfile,voiceReady:voiceReady,volume:model.outputVolume,
-                        blocked:!model.busy.isEmpty || model.playing || work.running,onSettings:{showSettings()})
+                    VoiceCallPage(call:call,defaultSettings:chatSettings,defaultKey:{try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:chatSettings.baseURL)},savedAPIProfiles:savedAPIProfiles,persona:callPrompt,
+                        voice:voice,voiceProfile:voiceProfile,voiceReady:canSpeak(.call),ttsPreferences:ttsPreferences,volume:model.callOutputVolume,
+                        blocked:!model.busy.isEmpty || model.playing || work.running,onSettings:{showSettings()},floatingCaptionVisible:callBall.displaysFloatingCaption,onShowCaptionHere:{callBall.dismissForCall()},captionStartedAt:callBall.captionStartedAt,onRestoreFloatingCaption:{callBall.showForCall()})
                 }
                 else if current == .speech { speech }
                 else if current == .extensions {WorkExtensionsView(plugins:work.plugins,skills:work.skills,locked:work.running)}
@@ -765,39 +796,51 @@ private struct StudioView: View {
         .tint(accent)
         .preferredColorScheme(resolvedScheme)
         .overlay { fadeColor.opacity(fadeOpacity).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
-         .onAppear { installed = VoiceSetup.isInstalled;idleSleep.update(enabled:preventIdleSleep,active:agentResponding)
-            if autoRead && !quietNow && voiceReady && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
+         .background(CallMainWindowProbe{window in callBall.registerMainWindow(window)})
+         .onAppear {
+            let route=$tab,reopen=openWindow
+            callBall.bind(call,reopen:{route.wrappedValue = .call;reopen(id:"studio")})
+            installed = VoiceSetup.isInstalled;idleSleep.update(enabled:preventIdleSleep,active:agentResponding)
+            StudioResourceGovernor.shared.bind { [weak model = model, weak work = work, weak call = call] in
+                BackgroundStore.trimDecodedCache()
+                if let model, model.busy.isEmpty { model.releaseWarmVoice() }
+                call?.discardIdleWarmVoice()
+                LocalASRSession.trimIdleResources()
+                work?.chrome.trimIdleResources()
+            }
         }
         .onChange(of:shouldPreventSleep){_,_ in idleSleep.update(enabled:preventIdleSleep,active:agentResponding)}
         .onDisappear{idleSleep.update(enabled:false,active:false)}
         .onChange(of:tab){_,_ in chatActionsOpen=false;chatAppearanceOpen=false
-            if current == .call {
-                if voiceReady && !call.active {
-                    let transferred=model.takeWarmVoice(version:voice,profile:voiceProfile)
-                    model.releaseWarmVoice();call.primeVoice(version:voice,profile:voiceProfile,reused:transferred)
-                }else{model.releaseWarmVoice()}
+            // Only transfer an already-warm worker; merely opening the call
+            // page, work page, or chat page must not launch either model.
+            if current == .call,!call.active,model.busy.isEmpty {
+                if ttsPreferences.provider(for:.call) == .local,let worker=model.takeWarmVoice(version:voice,profile:voiceProfile){call.primeVoice(version:voice,profile:voiceProfile,reused:worker)}
+                else{model.releaseWarmVoice()}
             }else if !call.active{
-                if autoRead && !quietNow && voiceReady{
-                    if let worker=call.takeIdleWarmVoice(version:voice,profile:voiceProfile){model.adoptWarmVoice(worker,version:voice,profile:voiceProfile)}
-                    else{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
-                }else{call.discardIdleWarmVoice()}
+                if current == .chat,autoRead,!quietNow,ttsPreferences.provider(for:.chat) == .local,voiceReady,
+                   let worker=call.takeIdleWarmVoice(version:voice,profile:voiceProfile){model.adoptWarmVoice(worker,version:voice,profile:voiceProfile)}
+                else{call.discardIdleWarmVoice()}
+                if current != .chat && current != .speech && model.busy.isEmpty{model.releaseWarmVoice()}
             }
         }
         .onChange(of:call.active){_,active in
-            if !active,current == .call,voiceReady{call.primeVoice(version:voice,profile:voiceProfile)}
+            // Hangup releases its worker in VoiceCallModel, never reload here.
+            if active,model.busy.isEmpty{model.releaseWarmVoice()}
         }
         .onChange(of:autoRead){_,enabled in
-            if enabled && voiceReady && !quietNow && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
-            else if !enabled && model.busy.isEmpty{model.releaseWarmVoice()}
+            if !enabled && model.busy.isEmpty && current != .speech{model.releaseWarmVoice()}
         }
         .onChange(of:voice){_,_ in
-            model.releaseWarmVoice()
-            if autoRead && !quietNow && voiceReady && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}
+            model.releaseWarmVoice();call.discardIdleWarmVoice()
         }
         .onChange(of:voiceData){_,_ in
-            if voice=="custom"{model.releaseWarmVoice();if autoRead && !quietNow && voiceReady && current != .call && !call.active{_ = model.prepareWarmVoice(version:voice,profile:voiceProfile)}}
+            if voice=="custom"{model.releaseWarmVoice();call.discardIdleWarmVoice()}
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in themeRefresh += 1;installed=VoiceSetup.isInstalled }
+        .onReceive(NotificationCenter.default.publisher(for:.NSSystemClockDidChange)){_ in themeRefresh += 1}
+        .onReceive(NotificationCenter.default.publisher(for:.NSSystemTimeZoneDidChange)){_ in themeRefresh += 1}
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didWakeNotification)){_ in themeRefresh += 1}
         .task(id: appearance + ":" + timeZone + ":" + String(quietWhenNight) + ":" + String(themeRefresh)) {
             while !Task.isCancelled {
                 nightStatus = !AppearanceClock.daylight(at:Date(),zone:AppearanceClock.zone(timeZone))
@@ -805,24 +848,27 @@ private struct StudioView: View {
                 guard (appearance == "scheduled" || quietWhenNight), !Task.isCancelled else { break }
                 let now=Date()
                 let next=AppearanceClock.next(at:now,zone:AppearanceClock.zone(timeZone))
-                let delay=min(30.0,max(0.1,next?.timeIntervalSince(now) ?? 30))
+                let delay=max(0.1,next?.timeIntervalSince(now) ?? 1800)
                 do { try await Task.sleep(for:.seconds(delay)) } catch { break }
             }
         }
         .sheet(item: $settingsRoute) { route in
             SettingsCard(base: base, modelID: apiModel, custom: custom, prompt: prompt, version: voice, voiceProfile: voiceProfile,
-                         background: background, appearance:appearance, timeZone:timeZone, tone:StudioTonePreference.load(toneData),onTonePreview:{value in withAnimation(reduceMotion ? nil:.timingCurve(0.22,0.82,0.24,1,duration:0.18)){previewTone=value}},onToneSave:{if let data=try? JSONEncoder().encode($0){toneData=data};previewTone=nil}, outputVolume:Double(model.outputVolume),initialSection:route.id,userMemory:model.userMemory,conversations:model.conversations,apiProfiles:savedAPIProfiles,work:work,interfaceLanguage:$interfaceLanguage,personalProfileData:$personalProfileData,voiceSearchConnection:{
+                         background: background, appearance:appearance, timeZone:timeZone, tone:StudioTonePreference.load(toneData),onTonePreview:{value in withAnimation(reduceMotion ? nil:.timingCurve(0.22,0.82,0.24,1,duration:0.18)){previewTone=value}},onToneSave:{if let data=try? JSONEncoder().encode($0){toneData=data};previewTone=nil}, outputVolume:Double(model.outputVolume),callOutputVolume:Double(model.callOutputVolume),initialSection:route.id,userMemory:model.userMemory,conversations:model.conversations,apiProfiles:savedAPIProfiles,work:work,interfaceLanguage:$interfaceLanguage,personalProfileData:$personalProfileData,voiceSearchConnection:{
                             let cfg=try savedAPIProfiles.resolve(selection:chatProfileSelection,fallback:defaultAPISettings,modelOverride:chatModelOverride,effort:chatEffort)
                             return (cfg,try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:cfg.baseURL))
                          },onDefaultCredentialChanged:{
                             if chatProfileSelection.isEmpty{chatEffort="auto"}
                             if workProfileSelection.isEmpty{workEffort="auto"}
-                         }) { b,m,c,p,v,profile,bg,app,tz,volume in
+                         }) { b,m,c,p,v,profile,bg,app,tz,volume,callVolume in
                 if APIExtras.credentialDestinationChanged(from:base,to:b) { chatModelOverride="";workModelOverride="";chatEffort="auto";workEffort="auto" }
+                ttsPreferences=GoogleTTSPreferences.load()
+                if ttsPreferences.provider(for:.call) != .local {call.discardIdleWarmVoice()}
+                if model.busy.isEmpty {model.releaseWarmVoice()}
                 base=b; apiModel=m; custom=c; prompt=p; voice=v
                 if let data=try? JSONEncoder().encode(profile) { voiceData=data }
                 if let data=try? JSONEncoder().encode(bg) { backgroundData=data }
-                appearance=app; timeZone=tz;model.setOutputVolume(Float(volume)); model.status="设置已保存。"
+                appearance=app; timeZone=tz;model.setOutputVolume(Float(volume));model.setCallOutputVolume(Float(callVolume)); model.status="设置已保存。"
             }
         }
         .alert("允许此 API 使用长期记忆？",isPresented:Binding(get:{model.memoryConsentMessage != nil},set:{_ in})) {
@@ -917,20 +963,10 @@ private struct StudioView: View {
                         .frame(maxWidth: .infinity)
                 }.defaultScrollAnchor(.center)
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 9) {
-                            ForEach(model.history) { msg in bubble(msg) }
-                            if let pending = model.pending { bubble(pending) }
-                            if model.waitingForReply { MessageWaitingLine(text:model.busy,shortcut:shortcuts.keyboard(.stop),onCancel:{model.cancel()}).padding(.leading,45).padding(.top,4) }
-                            Color.clear.frame(height: 1).id("bottom")
-                        }.frame(maxWidth: 780).padding(.horizontal, 27).padding(.vertical, 20).frame(maxWidth: .infinity)
-                    }.onChange(of: model.history.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                     .onChange(of: model.pending?.id) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                     .onChange(of:model.waitingForReply){_,_ in proxy.scrollTo("bottom",anchor:.bottom)}
-                     .onChange(of: model.conversationID) { _, _ in proxy.scrollTo("bottom",anchor:.bottom) }
-                     .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
+                HistoryViewport(messages:model.history,sessionID:model.conversationID,followID:model.pending?.id,waiting:model.waitingForReply,maxWidth:780,horizontalPadding:27,verticalPadding:20,row:{msg,read in bubble(msg,read:read)}) {
+                    if let pending=model.pending {bubble(pending,read:model.pendingAccepted)}
+                    if model.waitingForReply { MessageWaitingLine(text:model.busy,shortcut:shortcuts.keyboard(.stop),onCancel:{model.cancel()}).padding(.leading,45).padding(.top,4) }
+                }.id(model.conversationID)
             }
             VStack(spacing: 10) {
                 if !model.waitingForReply {HStack(spacing:10) { transportStatus
@@ -1032,10 +1068,10 @@ private struct StudioView: View {
         }.padding(9).frame(width:230)
     }
     private var chatReadToggle:some View {
-        Toggle("朗读回复", isOn: Binding(get: { autoRead && voiceReady && !quietNow }, set: { autoRead = $0 }))
+        Toggle("朗读回复", isOn: Binding(get: { autoRead && canSpeak(.chat) && !quietNow }, set: { autoRead = $0 }))
             .toggleStyle(.switch).controlSize(.small).font(.caption).fixedSize()
-            .disabled(!voiceReady || quietNow)
-            .studioTip(quietNow ? "夜间静音，仍可手动播放" : (voiceReady ? "自动朗读 AI 回复" : "安装声库后即可自动朗读"))
+            .disabled(!canSpeak(.chat) || quietNow)
+            .studioTip(quietNow ? "夜间静音，仍可手动播放" : (canSpeak(.chat) ? "自动朗读 AI 回复" : "安装本地声库或选择 Google TTS 后即可朗读"))
     }
     private func suggestion(_ title: String, icon: String) -> some View {
         Button {
@@ -1044,13 +1080,12 @@ private struct StudioView: View {
             .modifier(StudioActionStyle(prominent: false))
             .studioTip("将建议填入输入框")
     }
-    private func bubble(_ msg: ChatMessage) -> some View {
+    private func bubble(_ msg: ChatMessage, read:Bool) -> some View {
         let mine=msg.role=="user"
         let isPending=msg.id==model.pending?.id
-        let read=mine && (isPending ? model.pendingAccepted:(model.history.firstIndex(where:{$0.id==msg.id}).map {i in i+1<model.history.count && model.history[i+1].role=="assistant"} ?? false))
         return HStack(alignment:.top,spacing:11) {
             if mine {Spacer(minLength:64)} else {VirtualChatMark(size:34)}
-            MessageHoverGroup(mine:mine,receipt:read) {
+            MessageHoverGroup(mine:mine,receipt:mine && read) {
                 VStack(alignment:mine ? .trailing:.leading,spacing:5) {
                     Text(mine ? "你":"VirtualChat 伙伴 · AI").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     if !msg.attachments.isEmpty {MessageAttachmentsBadge(attachments:msg.attachments)}
@@ -1067,7 +1102,7 @@ private struct StudioView: View {
                 MessageRailButton(icon:"doc.on.doc",label:"复制",disabled:msg.content.isEmpty){model.copy(msg.content)}
                 if !mine {
                     let hasClip=model.audioForMessage(msg.id) != nil
-                    if voiceReady {MessageRailButton(icon:"speaker.wave.2",label:"朗读",disabled:locked || msg.content.isEmpty){model.speak(msg.content,version:voice,profile:voiceProfile,for:msg.id)}}
+                    if canSpeak(.chat) {MessageRailButton(icon:"speaker.wave.2",label:"朗读",disabled:locked || msg.content.isEmpty){model.speak(msg.content,version:voice,profile:voiceProfile,for:msg.id)}}
                     MessageRailButton(icon:"arrow.counterclockwise",label:"重播",disabled:locked || !hasClip){model.replayMessage(msg.id)}
                     MessageRailButton(icon:"square.and.arrow.up",label:"导出 WAV",disabled:locked || !hasClip){model.exportMessage(msg.id)}
                     MessageRateMenu(rate:model.rateForMessage(msg.id),disabled:locked,onChange:{model.setMessageRate($0,for:msg.id)})
@@ -1113,13 +1148,15 @@ private struct StudioView: View {
                     Toggle("生成后自动播放",isOn:$speakAfterGenerate).toggleStyle(.switch).controlSize(.small).studioTip("合成完成后自动试听")
                     if quietNow { Label("夜间静音",systemImage:"moon.fill").font(.caption).foregroundStyle(.secondary).studioTip("生成后仍可手动试听") }
                     HStack(spacing: 12) {
+                        if ttsPreferences.provider(for:.speech) == .local {
                         Picker("声线版本", selection: $voice) {
                             Text("第二版 · e4").tag("e4"); Text("新版 · e6").tag("e6"); Text(voiceProfile.name.isEmpty ? "自定义声库" : voiceProfile.name).tag("custom")
                         }.frame(maxWidth: 250).disabled(locked).studioTip("选择本地声线；无需 API")
+                        } else {Button(StudioTTSRoute(.speech,ttsPreferences).name){showSettings(2)}.buttonStyle(.plain).studioTip("更改文字转语音提供方")}
                         Spacer()
-                        if installed && !voiceReady {
+                        if installed && !canSpeak(.speech) {
                             Button { showSettings(2) } label: { Label("配置自定义声库", systemImage:"gearshape") }.modifier(StudioActionStyle(prominent:true)).studioTip("选择自定义模型与参考音频")
-                        } else if voiceReady {
+                        } else if canSpeak(.speech) {
                             Button { model.speak(model.speechDraft, version: voice, profile: voiceProfile, playAfter:speakAfterGenerate && !quietNow) } label: {
                                 Label(speakAfterGenerate && !quietNow ? "生成并播放" : "生成语音", systemImage: "waveform")
                             }.modifier(StudioActionStyle(prominent: true)).keyboardShortcut(shortcuts.keyboard(.send))
@@ -1201,6 +1238,14 @@ private struct StudioView: View {
 
 }
 private struct SettingsCard: View {
+    @StateObject private var googleTTS = GoogleTTSSettingsEditor()
+    @AppStorage("studio.asr.engine.v1") private var asrEngine="local"
+    @AppStorage("studio.asr.language.v1") private var asrLanguage="zh"
+    @AppStorage("studio.asr.inputEnhancement.v1") private var asrEnhancement=true
+    @AppStorage("studio.asr.adaptiveRefinement.v1") private var asrRefinement=true
+    @AppStorage("studio.call.duplexBarge.v1") private var duplexBarge=true
+    @AppStorage("studio.asr.appleLocale.v1") private var appleASRLocale="zh-CN"
+
     @ObservedObject var userMemory:LongMemoryController
     @ObservedObject var apiProfiles:SavedAPIProfiles
     @ObservedObject var work:WorkModeModel
@@ -1209,6 +1254,7 @@ private struct SettingsCard: View {
     @State private var markStyle = MarkPreference.current()
     @State private var customMark = CustomMarkDraft.current()
     @State private var outputVolume:Double
+    @State private var callOutputVolume:Double
     @Environment(\.dismiss) private var dismiss
     @State private var base: String
     @State private var modelID: String
@@ -1237,10 +1283,10 @@ private struct SettingsCard: View {
     private let originalVoiceProfile: CustomVoiceProfile
     let voiceSearchConnection:()throws->(APISettings,String)
     let onDefaultCredentialChanged:()->Void
-    let onSave: (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double)->Void
+    let onSave: (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double,Double)->Void
     init(base: String, modelID: String, custom: Bool, prompt: String, version: String, voiceProfile: CustomVoiceProfile,
-         background: BackgroundPref, appearance: String, timeZone: String,tone:StudioTonePreference,onTonePreview:@escaping(StudioTonePreference?)->Void,onToneSave:@escaping(StudioTonePreference)->Void, outputVolume:Double,initialSection: Int,userMemory:LongMemoryController,conversations:[SavedConversation],apiProfiles:SavedAPIProfiles,work:WorkModeModel,interfaceLanguage:Binding<String>,personalProfileData:Binding<Data>,voiceSearchConnection:@escaping ()throws->(APISettings,String),onDefaultCredentialChanged:@escaping()->Void,
-         onSave: @escaping (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double)->Void) {
+         background: BackgroundPref, appearance: String, timeZone: String,tone:StudioTonePreference,onTonePreview:@escaping(StudioTonePreference?)->Void,onToneSave:@escaping(StudioTonePreference)->Void, outputVolume:Double,callOutputVolume:Double,initialSection: Int,userMemory:LongMemoryController,conversations:[SavedConversation],apiProfiles:SavedAPIProfiles,work:WorkModeModel,interfaceLanguage:Binding<String>,personalProfileData:Binding<Data>,voiceSearchConnection:@escaping ()throws->(APISettings,String),onDefaultCredentialChanged:@escaping()->Void,
+         onSave: @escaping (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double,Double)->Void) {
         self.voiceSearchConnection=voiceSearchConnection
         self._toneDraft=State(initialValue:tone); self.onTonePreview=onTonePreview; self.onToneSave=onToneSave
         self._userMemory=ObservedObject(wrappedValue:userMemory);self._apiProfiles=ObservedObject(wrappedValue:apiProfiles);self._work=ObservedObject(wrappedValue:work);self._interfaceLanguage=interfaceLanguage;self._personalProfileData=personalProfileData;self._personalProfile=State(initialValue:PersonalProfile.from(personalProfileData.wrappedValue));self.conversations=conversations
@@ -1249,7 +1295,7 @@ private struct SettingsCard: View {
         self._version = State(initialValue: version)
         self._voiceProfile=State(initialValue:voiceProfile); self._background=State(initialValue:background)
         self._appearance=State(initialValue:appearance); self._timeZone=State(initialValue:timeZone)
-        self._section=State(initialValue:initialSection);self._outputVolume=State(initialValue:outputVolume)
+        self._section=State(initialValue:initialSection);self._outputVolume=State(initialValue:outputVolume);self._callOutputVolume=State(initialValue:callOutputVolume)
         let k = (try? KeyStore.load(baseURL:base)) ?? ""; self._key = State(initialValue: k)
         self._originalKey = State(initialValue:k); self.originalBase = base; self.originalVersion = version; self.originalVoiceProfile = voiceProfile;self.onDefaultCredentialChanged=onDefaultCredentialChanged; self.onSave = onSave
     }
@@ -1315,14 +1361,21 @@ private struct SettingsCard: View {
                             Button("用默认人设覆盖草稿…") { reset = true }
                         } else {
                             Text(Persona.text).font(.callout).lineSpacing(3).textSelection(.enabled).foregroundStyle(.secondary)
+
                         }
                     }
                 } else if section == 2 {
+                    GoogleTTSSettingsView(editor:googleTTS)
                     Section("语音") {
                         HStack(spacing:10) {
                             Label("输出音量",systemImage:outputVolume==0 ? "speaker.slash":"speaker.wave.2")
                             Slider(value:$outputVolume,in:0...1,step:0.01).accessibilityLabel("App 输出音量").help("仅调整本 App 的朗读和试听，不改变系统音量。")
                             Text("\(Int((outputVolume*100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:42,alignment:.trailing)
+                        }
+                        HStack(spacing:10) {
+                            Label("通话音量",systemImage:callOutputVolume==0 ? "speaker.slash":"speaker.wave.3")
+                            Slider(value:$callOutputVolume,in:0...1.8,step:0.01).accessibilityLabel("通话音量").help("仅调整语音通话，超过100%时启用限幅保护，提示音最高100%。")
+                            Text("\(Int((callOutputVolume*100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:48,alignment:.trailing)
                         }
                         Picker("默认声线版本", selection: $version) {
                             Text("第二版 · e4").tag("e4"); Text("新版 · e6").tag("e6"); Text("自定义声库").tag("custom")
@@ -1330,6 +1383,50 @@ private struct SettingsCard: View {
                         Label("声库在设备端推理。未安装时可先使用文字陪聊。离线包约 2.54 GB，建议预留 8 GB 空间。", systemImage: "externaldrive").font(.callout).foregroundStyle(.secondary)
                     }
                     if version == "custom" { CustomVoiceSettings(profile:$voiceProfile);VoiceDiscoverySettingsView(profile:$voiceProfile,connection:voiceSearchConnection) }
+                    Section("语音识别"){
+                        Picker("识别引擎",selection:$asrEngine){
+                            Text("本地轻量模型（推荐）").tag("local")
+                            Text("Apple 设备端识别").tag("apple")
+                        }
+                        if asrEngine != "apple" {
+                            Picker("本地识别语言",selection:$asrLanguage){
+                                Text("中文（低占用）").tag("zh")
+                                Text("中英混合").tag("bilingual").disabled(!LocalASRSession.isBilingualAvailable)
+                            }
+                            if asrLanguage == "bilingual" && !LocalASRSession.isBilingualAvailable {
+                                Label("中英模型未就绪",systemImage:"info.circle").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Picker("Apple 识别 / 回退语言",selection:$appleASRLocale){
+                            Text("简体中文").tag("zh-CN")
+                            Text("繁體中文").tag("zh-TW")
+                            Text("English").tag("en-US")
+                            Text("日本語").tag("ja-JP")
+                            Text("한국어").tag("ko-KR")
+                            Text("Français").tag("fr-FR")
+                            Text("Deutsch").tag("de-DE")
+                        }
+                        if asrEngine != "apple" {
+                            let available = LocalASRSession.isAvailable
+                            let bilingual = asrLanguage == "bilingual" && LocalASRSession.isBilingualAvailable
+                            Label(LocalizedStringKey(available ? (bilingual ? "本地中英流式模型已就绪":"本地中文流式模型已就绪"):"本地模型未就绪，将使用 Apple 设备端识别"),systemImage:available ? "checkmark.circle":"info.circle").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text("中文和中英模式支持阿拉伯数字格式化。音频不上传。").font(.caption).foregroundStyle(.secondary)
+                        Toggle("语音降噪增强",isOn:$asrEnhancement).toggleStyle(.switch).disabled(asrEngine == "apple")
+                            .help("降噪用于语音活动检测，保留原始音频用于识别。")
+                        Toggle("疑难句二次复核",isOn:$asrRefinement).toggleStyle(.switch).disabled(asrEngine == "apple" || !ASRRefinementPreference.isAvailable)
+                            .help("仅在疑似识别不稳定时按需运行本地复核模型，可能增加此句延迟。")
+                        Toggle("低延迟双工打断",isOn:$duplexBarge)
+                            .toggleStyle(.switch).disabled(asrEngine == "apple")
+                        Text("通话时预热完整识别模型，边听边说；关闭可节省内存。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .onChange(of:asrEngine){_,_ in LocalASRPreferenceChange.signal()}
+                    .onChange(of:asrLanguage){_,_ in LocalASRPreferenceChange.signal()}
+                    .onChange(of:appleASRLocale){_,_ in LocalASRPreferenceChange.signal()}
+                    .onChange(of:duplexBarge){_,_ in LocalASRPreferenceChange.signal()}
+                    CallRingtoneSettingsView(volume:Float(min(1,callOutputVolume)))
+                    CallFloatingBallSettingsView()
+                    CallComputerUseSettingsView()
                 } else if section == 4 {
                     UserMemorySettings(memory:userMemory,conversations:conversations)
                 } else if section == 7 {
@@ -1348,6 +1445,7 @@ private struct SettingsCard: View {
                     DefaultAgentPermissionSettingsView(model:work)
                     DefaultFileOpenerSettingsView()
                     IdleSleepPreventionSettingsView()
+                    ResourceUsageSettingsView()
                     WorkPluginSettingsToggle(store:work.plugins,locked:work.running)
                 } else if section == 8 {
                     StudioShortcutSettingsView()
@@ -1407,13 +1505,14 @@ private struct SettingsCard: View {
     }
     private func save() {
         if custom && clean(prompt).isEmpty { err = "请输入自定义人设，或选择「默认」。"; return }
-        if version == "custom" && (section == 2 || version != originalVersion || voiceProfile != originalVoiceProfile) {
+        if version == "custom" && (version != originalVersion || voiceProfile != originalVoiceProfile) {
             do { try CustomVoice.validate(voiceProfile) }
             catch { err = error.localizedDescription; section=2; return }
         }
         let b = clean(base)
         do { _ = try ChatAPI.endpoint(b) } catch { err = error.localizedDescription; return }
         do {
+            do {try googleTTS.commit()} catch {err=error.localizedDescription;section=2;return}
             let destinationChanged=APIExtras.credentialDestinationChanged(from:originalBase,to:b)
             let changedKey=destinationChanged ? !clean(key).isEmpty : clean(key) != originalKey
             let previousKey=try KeyStore.load(baseURL:b)
@@ -1428,7 +1527,7 @@ private struct SettingsCard: View {
             }
             MarkPreference.save(markStyle)
             if let data=try? JSONEncoder().encode(personalProfile.normalized){personalProfileData=data}
-            onToneSave(toneDraft);onSave(b,clean(modelID),custom,prompt,version,voiceProfile,background,appearance,timeZone,outputVolume); dismiss()
+            onToneSave(toneDraft);onSave(b,clean(modelID),custom,prompt,version,voiceProfile,background,appearance,timeZone,outputVolume,callOutputVolume); dismiss()
         } catch { err = "保存密钥失败：" + error.localizedDescription }
     }
 }

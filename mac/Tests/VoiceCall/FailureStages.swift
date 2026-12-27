@@ -30,16 +30,17 @@ import Foundation
         })
         let good=VoiceCallConfiguration(settings:.init(baseURL:"http://127.0.0.1:1/v1",model:"fixture"),key:"",persona:"虚构",voice:"e4",profile:nil,volume:0.6)
         let silent=VoiceCallConfiguration(settings:good.settings,key:"",persona:"虚构",voice:"e4",profile:nil,volume:0)
-        model.start(silent);precondition(!model.active && model.warning.contains("0%"))
+        model.start(silent);precondition(model.active && input.isListening)
+        model.hangUp();precondition(!model.active)
+        let excessive=VoiceCallConfiguration(settings:good.settings,key:"",persona:"fixture",voice:"e4",profile:nil,volume:1.81)
+        model.start(excessive);precondition(!model.active)
         model.start(good);precondition(model.active && input.isListening)
         model.finishListening();precondition(input.finished==1)
         input.listener?("模拟一句话")
         try await wait{model.phase == .paused}
         precondition(calls==1 && renders==0 && model.retryTitle=="重试 API 回复" && model.canSkip && model.heardText=="模拟一句话")
         model.resume();try await wait{model.phase == .paused}
-        precondition(calls==2 && renders==1 && model.retryTitle=="重试朗读" && !model.replyText.isEmpty)
-        model.resume();try await wait{model.phase == .paused}
-        precondition(calls==2 && renders==2 && output.times==1)
+        precondition(calls==2 && renders==2 && output.times==1 && model.retryTitle=="重试朗读" && !model.replyText.isEmpty)
         model.resume();try await wait{model.phase == .listening}
         precondition(calls==2 && renders==3 && output.times==2 && !model.canSkip && notifications==1)
         model.hangUp();precondition(model.heardText.isEmpty && model.replyText.isEmpty)

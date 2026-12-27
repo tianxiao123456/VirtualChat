@@ -83,9 +83,12 @@ final class WorkBlenderRunner: @unchecked Sendable {
         args += ["--python-exit-code","7","--python",py.path]
         let p=j.p,pipe=Pipe()
         p.executableURL=URL(fileURLWithPath:"/usr/bin/sandbox-exec");p.arguments=args;p.currentDirectoryURL=root
-        p.environment=["USER":"virtualchat","LOGNAME":"virtualchat","HOME":tmp.path,"TMPDIR":tmp.path+"/","LANG":"en_US.UTF-8","PATH":"","PYTHONNOUSERSITE":"1","BLENDER_USER_RESOURCES":tmp.path,"VIRIDIS_WORKSPACE":root.path]
+        p.environment=["USER":"virtualchat","LOGNAME":"virtualchat","HOME":tmp.path,"TMPDIR":tmp.path+"/","LANG":"en_US.UTF-8","PATH":"","PYTHONNOUSERSITE":"1","BLENDER_USER_RESOURCES":tmp.path,"VIRTUALCHAT_WORKSPACE":root.path]
         p.standardInput=FileHandle.nullDevice;p.standardOutput=pipe;p.standardError=pipe
-        try j.launch();try? pipe.fileHandleForWriting.close()
+        try j.launch()
+        // Every failure, including unexpected pipe errors, reaps our child.
+        defer{if p.isRunning{j.stop()};p.waitUntilExit()}
+        try pipe.fileHandleForWriting.close()
         let timer=DispatchWorkItem{j.stop()};DispatchQueue.global().asyncAfter(deadline:.now()+120,execute:timer);defer{timer.cancel()}
         var buf=Data(),size=0
         while let data=try pipe.fileHandleForReading.read(upToCount:8192),!data.isEmpty{size+=data.count;buf.append(data.prefix(max(0,16384-buf.count)));if size>1024*1024{j.stop();break}}
