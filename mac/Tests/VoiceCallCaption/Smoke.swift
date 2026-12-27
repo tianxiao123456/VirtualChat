@@ -6,6 +6,18 @@ import AppKit
         let sentence="你好，今天的天气很不错！日本語も English・e\u{301}・👩🏽‍💻一起说。"
         let graphemes=Array(sentence)
         let count=graphemes.count
+        precondition(CallInputTiming.count(elapsed:0,total:0)==0)
+        precondition(CallInputTiming.count(elapsed:0,total:count)==1)
+        for size in [1,7,count,100] {
+            var previous=0
+            for frame in 0...1400 {
+                let n=CallInputTiming.count(elapsed:Double(frame)/1000,total:size)
+                precondition(n>=previous && n<=size && n-previous<=1)
+                previous=n
+            }
+            precondition(previous==size)
+        }
+        print("PASS speech input grapheme reveal, immediate first character and bounded long-text timing")
         precondition(graphemes.contains("e\u{301}"))
         precondition(graphemes.contains("👩🏽‍💻"))
         let duration=2.4

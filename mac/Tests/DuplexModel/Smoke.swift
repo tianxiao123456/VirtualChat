@@ -36,9 +36,12 @@ import Foundation
         let gap:Duration
     }
     var plans=[TurnPlan](),requests=[[ChatMessage]]()
+    var holdResponse=false
     var rendered=[String](),paths=[URL]()
     func next(_ chunks:[String],gap:Duration = .zero){plans.append(.init(chunks:chunks,gap:gap))}
     func reply(_ messages:[ChatMessage],_ receive:@escaping @Sendable(String)async throws->Void)async throws->String{
+        while holdResponse{try await Task.sleep(for:.milliseconds(10))}
+        try Task.checkCancellation()
         requests.append(messages);precondition(!plans.isEmpty,"extra API request")
         let plan=plans.removeFirst()
         for (i,chunk) in plan.chunks.enumerated(){
@@ -98,6 +101,8 @@ import Foundation
         input.final?("接着说我的第二个问题")
         try await wait("retained capture reply"){provider.requests.count==3 && model.phase == .listening && input.retained>retained}
         precondition(input.normalStarts==normalStarts)
+        precondition(model.recentTimings.map(\.origin)==[.spoken,.interruption,.spoken])
+        precondition(model.timingAttemptCounts[.spoken]==2 && model.timingAttemptCounts[.interruption]==1)
         let history=provider.requests[2]
         precondition(history.filter{$0.role=="assistant" && $0.content=="好的，我会回答新的问题。"}.count==1)
         print("PASS retained capture across playback end, finalized user sentence once, old assistant history committed once")
@@ -140,5 +145,53 @@ import Foundation
         try await wait("fresh same words accepted"){r.requests.count==2 && c.phase == .listening}
         precondition(r.requests.last?.last?.content=="没问题")
         c.hangUp();print("PASS fresh post-playback repeated words accepted; old playback echo still rejected")
+
+        // Model latency must not turn every additional sentence into a
+        // cancellation. Hold the first response until two finals arrive.
+        let mic=DuplexInputFixture(),speaker=DuplexPlayerFixture(),api=DuplexProviderFixture()
+        api.holdResponse=true
+        let queued=VoiceCallModel(listener:mic,player:speaker,synthesize:{text,_,_ in try await api.synth(text)},
+            streamReply:{_,_,messages,_,emit in
+                return try await api.reply(messages,emit)
+            })
+        func supplement(_ line:String) {
+            mic.activity?(line)
+            precondition(mic.confirm?(line)==true && mic.detected?(line)==true)
+            mic.activity?(nil)
+            let final=mic.final
+            final?(line);final?("重复回调")
+        }
+        queued.start(cfg);api.next(["先回答原问题。"]);api.next(["再回答两句补充。"])
+        mic.normal?("我的问题")
+        supplement("第一条补充");supplement("第二条补充")
+        precondition(queued.phase == .thinking && queued.queuedSpeech=="第一条补充\n第二条补充")
+        api.holdResponse=false
+        try await wait("first response starts"){speaker.playing}
+        precondition(api.requests.count==1 && queued.queuedSpeech.hasSuffix("第二条补充"))
+        try await wait("all supplements drained"){queued.phase == .listening && api.requests.count==2}
+        precondition(api.requests[1].map(\.content)==["我的问题","先回答原问题。","第一条补充\n第二条补充"])
+        precondition(queued.queuedSpeech.isEmpty && speaker.ended.count==2)
+        precondition(queued.recentTimings.map(\.origin)==[.spoken,.supplement])
+        precondition((queued.recentTimings.last?.queueWaitMS ?? 0)>=200)
+        precondition(queued.recentTimings.last?.estimatedSpeechEndToPlaybackMS==nil)
+        precondition(speaker.words==["先回答原问题。","再回答两句补充。"])
+        // An utterance begun before playback but verified after it starts
+        // stays queued. Actual playback interruptions are tested above.
+        api.next(["这段语音应该播完。"]);api.next(["跨越播放边界。"])
+        precondition(mic.detected?("下一轮")==true);mic.final?("下一轮")
+        mic.activity?("补充还没说完")
+        try await wait("crossing playback start"){speaker.playing}
+        precondition(mic.detected?("现在说完了")==true);mic.activity?(nil);mic.final?("现在说完了")
+        precondition(queued.queuedSpeech=="现在说完了" && speaker.playing)
+        try await wait("boundary supplement played"){queued.phase == .listening && api.requests.count==4}
+        precondition(speaker.ended.count==4)
+        api.holdResponse=true
+        precondition(mic.detected?("最后一轮")==true);mic.final?("最后一轮")
+        supplement("挂断后不能再发送")
+        precondition(!queued.queuedSpeech.isEmpty)
+        queued.hangUp();api.holdResponse=false
+        try await Task.sleep(for:.milliseconds(40))
+        precondition(queued.queuedSpeech.isEmpty && api.requests.count==4)
+        print("PASS waiting supplements ordered once after full playback, boundary ownership, stale final, hangup")
     }
 }

@@ -759,7 +759,7 @@ private struct StudioView: View {
                 else if current == .call {
                     VoiceCallPage(call:call,defaultSettings:chatSettings,defaultKey:{try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:chatSettings.baseURL)},savedAPIProfiles:savedAPIProfiles,persona:callPrompt,
                         voice:voice,voiceProfile:voiceProfile,voiceReady:canSpeak(.call),ttsPreferences:ttsPreferences,volume:model.callOutputVolume,
-                        blocked:!model.busy.isEmpty || model.playing || work.running,onSettings:{showSettings()},floatingCaptionVisible:callBall.displaysFloatingCaption,onShowCaptionHere:{callBall.dismissForCall()},captionStartedAt:callBall.captionStartedAt,onRestoreFloatingCaption:{callBall.showForCall()})
+                        blocked:!model.busy.isEmpty || model.playing || work.running,onSettings:{showSettings()},floatingCaptionVisible:callBall.displaysFloatingCaption,onShowCaptionHere:{callBall.dismissForCall()},captionStartedAt:callBall.captionStartedAt,onRestoreFloatingCaption:{callBall.showForCall()},defaultProfileID:chatProfileSelection)
                 }
                 else if current == .speech { speech }
                 else if current == .extensions {WorkExtensionsView(plugins:work.plugins,skills:work.skills,locked:work.running)}
@@ -1254,6 +1254,8 @@ private struct SettingsCard: View {
     @State private var markStyle = MarkPreference.current()
     @State private var customMark = CustomMarkDraft.current()
     @State private var outputVolume:Double
+    @State private var ringVolume:Double
+    @State private var callCatalog:CallModelPolicy.Catalog?
     @State private var callOutputVolume:Double
     @Environment(\.dismiss) private var dismiss
     @State private var base: String
@@ -1295,6 +1297,7 @@ private struct SettingsCard: View {
         self._version = State(initialValue: version)
         self._voiceProfile=State(initialValue:voiceProfile); self._background=State(initialValue:background)
         self._appearance=State(initialValue:appearance); self._timeZone=State(initialValue:timeZone)
+        self._ringVolume=State(initialValue:Double(RingVolume.load(inheriting:Float(callOutputVolume))))
         self._section=State(initialValue:initialSection);self._outputVolume=State(initialValue:outputVolume);self._callOutputVolume=State(initialValue:callOutputVolume)
         let k = (try? KeyStore.load(baseURL:base)) ?? ""; self._key = State(initialValue: k)
         self._originalKey = State(initialValue:k); self.originalBase = base; self.originalVersion = version; self.originalVoiceProfile = voiceProfile;self.onDefaultCredentialChanged=onDefaultCredentialChanged; self.onSave = onSave
@@ -1344,7 +1347,11 @@ private struct SettingsCard: View {
                         }
                         if !migrationStatus.isEmpty {Text(migrationStatus).font(.caption).foregroundStyle(.secondary)}
                     }
-                    Section("连接工具") { APIConnectionPanel(base:$base, modelID:$modelID, key:$key) }
+                    Section("连接工具") {
+                        APIConnectionPanel(base:$base, modelID:$modelID, key:$key){ids in
+                            callCatalog = .init(base:base,models:ids)
+                        }
+                    }
                     SavedAPIProfilesSettings(store:apiProfiles)
                     Section {
                         Label("API Key 只保存在本机受文件权限保护的目录，不再自动访问钥匙串。同一账号运行的其他程序仍可能读取。切换地址时请确认该地址的密钥。", systemImage: "info.circle")
@@ -1424,7 +1431,7 @@ private struct SettingsCard: View {
                     .onChange(of:asrLanguage){_,_ in LocalASRPreferenceChange.signal()}
                     .onChange(of:appleASRLocale){_,_ in LocalASRPreferenceChange.signal()}
                     .onChange(of:duplexBarge){_,_ in LocalASRPreferenceChange.signal()}
-                    CallRingtoneSettingsView(volume:Float(min(1,callOutputVolume)))
+                    CallRingtoneSettingsView(ringVolume:$ringVolume)
                     CallFloatingBallSettingsView()
                     CallComputerUseSettingsView()
                 } else if section == 4 {
@@ -1483,6 +1490,8 @@ private struct SettingsCard: View {
             }.padding(18)
         }.background(toneDraft.surface(toneScheme,.settings))
         .environment(\.studioTone,toneDraft).tint(toneDraft.isCustom ? toneDraft.accent(toneScheme):Color(nsColor:.controlAccentColor)).accentColor(toneDraft.isCustom ? toneDraft.accent(toneScheme):nil)
+        .onChange(of:key){_,_ in callCatalog=nil}
+        .onChange(of:base){_,_ in callCatalog=nil}
         .onChange(of:toneDraft){_,value in onTonePreview(value)}
         .onChange(of:background){old,value in if toneDraft.autoMatch && (old.selection != value.selection || old.customPath != value.customPath){toneDraft.match(value)}}
         .onDisappear{onTonePreview(nil)}
@@ -1525,6 +1534,23 @@ private struct SettingsCard: View {
                 DefaultModelEfforts.rotateCredentialScope(baseURL:b)
                 onDefaultCredentialChanged()
             }
+            if let callCatalog,callCatalog.scope==CallModelPolicy.scope(b,account:"default"),
+               let encoded=try? JSONEncoder().encode(callCatalog){
+                UserDefaults.standard.set(encoded,forKey:CallModelPolicy.catalogKey)
+            }else if changedKey || destinationChanged {
+                UserDefaults.standard.removeObject(forKey:CallModelPolicy.catalogKey)
+            }
+            if changedKey || destinationChanged {
+                // A replaced default credential must not invalidate named-account choices.
+                let defaults=UserDefaults.standard
+                var pins=defaults.data(forKey:CallModelPolicy.pinKey) ?? Data()
+                let scopes=Set([originalBase,b].map{CallModelPolicy.scope($0,account:"default")})
+                for scope in scopes {
+                    if let updated=CallModelPolicy.Pin.updated(pins,scope:scope,model:nil){pins=updated}
+                }
+                defaults.set(pins,forKey:CallModelPolicy.pinKey)
+            }
+            UserDefaults.standard.set(ringVolume,forKey:RingVolume.key)
             MarkPreference.save(markStyle)
             if let data=try? JSONEncoder().encode(personalProfile.normalized){personalProfileData=data}
             onToneSave(toneDraft);onSave(b,clean(modelID),custom,prompt,version,voiceProfile,background,appearance,timeZone,outputVolume,callOutputVolume); dismiss()

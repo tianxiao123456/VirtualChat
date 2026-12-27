@@ -21,6 +21,21 @@ import AVFoundation
         let suite = "virtualchat.call-cue-smoke-"+UUID().uuidString
         let defs = UserDefaults(suiteName:suite)!
         defer { defs.removePersistentDomain(forName:suite) }
+        // Use only the isolated preference suite. Ring gain migrates once and
+        // changing the call voice gain after migration must not change it.
+        precondition(RingVolume.load(inheriting: 1.8, defaults: defs) == 1)
+        precondition(RingVolume.load(inheriting: 0.3, defaults: defs) == 1)
+        defs.set(0, forKey: RingVolume.key)
+        precondition(RingVolume.load(inheriting: 1.8, defaults: defs) == 0)
+        defs.set(0.37, forKey: RingVolume.key)
+        precondition(abs(RingVolume.load(inheriting: 1.8, defaults: defs) - 0.37) < 0.001)
+        defs.set(-1, forKey: RingVolume.key)
+        precondition(RingVolume.load(inheriting: 0.7, defaults: defs) == 0)
+        defs.set(2, forKey: RingVolume.key)
+        precondition(RingVolume.load(inheriting: 0.7, defaults: defs) == 1)
+        defs.removeObject(forKey: RingVolume.key)
+        precondition(RingVolume.load(inheriting: .nan, defaults: defs) == 1)
+        print("PASS seven independent ringtone preference checks")
         let store = CallRingtoneStore(directory:scratch.appendingPathComponent("ring",isDirectory:true),defaults:defs)
         precondition(store.choice == .preferred && store.record(.preferred) == nil)
         let source = fixture.appendingPathComponent("ringback.wav")

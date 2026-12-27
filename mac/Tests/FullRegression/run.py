@@ -21,7 +21,7 @@ scripts=[
 'CallStreaming/run.py','CallLatency/run_warm_pipeline.py','CallVoiceSession/run.sh','CallVoiceSession/actual_mixed.sh',
 'ContextPreview/run.sh','ConversationMemory/run.py','Conversations/run.sh','CustomVoice/run.sh',
 'LocalASRIntegration/run.sh','LocalASRIntegration/vad_switch.sh','LocalASRIntegration/duplex_route.sh','LocalASRDuplex/run.sh','LocalASRBilingual/run.sh','ASRNumberFormatter/run.sh','LongSpeech/run.sh',
-'MarkSettings/run.sh','MessageInteraction/run.py','ModelControl/run.py','ModelEfforts/run.sh',
+'MarkSettings/run.sh','MessageInteraction/run.py','ModelControl/run.py','ModelEfforts/run.sh','CallModelSelection/run.py',
 'StudioNotifications/run.sh','UserMemory/run.py','VoiceCall/run.py','VoiceCall/automatic_fixture.sh',
 'VoiceCall/modern_fixture.sh','VoiceCall/streaming_turns.sh','VoiceCall/natural_pieces.sh','VoiceCall/natural_long_turn.sh','DuplexModel/watchdog.sh','DuplexModel/run_cooperative.sh','DuplexModel/run_drain.sh','DuplexModel/prefetch.sh','VoiceLibrary/run.sh','WorkChrome/run.py',
 'WorkComputer/run.sh','WorkFiles/run.sh','WorkGitFiles/run.sh','WorkMCP/run.sh','WorkPersona/run.sh',

@@ -1,6 +1,6 @@
 # VirtualChat (macOS)
 
-VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.6.11 public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
+VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.6.11 (build 38) public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
 
 ## Build
 
@@ -25,7 +25,9 @@ VirtualChat is a native SwiftUI desktop client for configurable AI conversations
 - Google Gemini TTS and Cloud TTS are independently selectable for chat, text-to-speech and calls; calls retry/fall back according to the configured route. API credentials remain local. Provider use may incur charges.
 - Public source includes the signed RNNoise DSP helper, licensed telephone sound effects (no music), and English preprocessing data with upstream notices. Private voice weights, reference recordings, artwork, installer manifests and personal QA recordings/logs remain excluded.
 - Native ASR model/runtime binaries are intentionally not distributed in this source checkout; the app can use device recognition when available, and has text input. To enable native ASR, supply the complete compatible signed `Resources/local-asr/runtime` bundle before building (see the pinned upstream versions, compilation instructions and model licenses in `Resources/local-asr/README.md`, `REFINEMENT.md` and `upstream-notices/`). Do not create an incomplete runtime directory; the build checks all required assets. Optional integration tests requiring those assets or a separately installed authorized voice runtime need that setup.
-- The private full-runtime 2.6.11 validation used synthetic PCM, local TTS, simulated API and muted playback: 182 seconds, 12/12 correct turns; 92 functional groups and 33 compilation checks passed. End-to-playback median ~1.08s, not the 0.5s target; no live microphone or public API benchmark. The public variant has its own build verification.
+- Build 38 fixes multichannel-to-mono capture when macOS voice processing changes the input route, recovers when voiced audio converts to silence, queues spoken supplements while waiting for a reply, and retains interruption during playback. Recognized user text animates character by character.
+- Calls prefer a detected Flash model on the current connection with the lowest known supported reasoning mode; no additional model speed probes are sent. Manual model changes require confirmation. Ringtone volume is separate from spoken call volume. In-memory call timing diagnostics separate spoken, typed, interrupted and queued turns; device playback start is a software proxy, not acoustic measurement.
+- Private full-runtime build 38 validation: 93 functional groups and 33 compilation checks passed (126/126). A separate 182-second synthetic multichannel test with local TTS, mock API and muted playback completed 12/12 exact turns; speech-end-to-device-start median 1.17s, maximum 1.57s. A real microphone/speaker call was also exercised for about three minutes and accepted for use by the tester. Actual network response time varies; a two-second target is not guaranteed or independently quantified by the synthetic results. The public source variant has its own build verification.
 
 ## Earlier updates (2.3–2.5.1)
 

@@ -717,13 +717,25 @@ final class LocalVADPCMRouter:@unchecked Sendable{
     }
 }
 
-/// A borrowed hardware PCM block is copied into an owned, bounded queue.
+/// A converter can keep delivering correctly sized buffers of digital silence.
+/// Require sustained input and check before denoising, so ordinary pauses,
+/// resampler priming and deliberate noise suppression don't cause reconnects.
+struct CallConversionHealth {
+    private var missingSeconds = 0.0
+    mutating func lostSignal(inputActive:Bool,outputActive:Bool,seconds:Double)->Bool {
+        missingSeconds = inputActive && !outputActive ? missingSeconds + seconds : 0
+        return missingSeconds >= 0.16
+    }
+}
 
-/// to owned 16 kHz mono float samples before the local recognizer sees it.
-/// No audio files, network requests, or actor hops with borrowed memory.
+/// Copy borrowed tap buffers before dispatch. Channel selection, resampling
+/// and signal checks all run on the serial conversion queue.
 final class LocalASRMicrophonePipe:@unchecked Sendable {
     private let converter:AVAudioConverter
     private let target:AVAudioFormat
+    private let extractChannel:Bool
+    private var selectedChannel=0
+    private var health=CallConversionHealth()
     private let emit:([Float])->Void
     private let enhancedEmit:(([Float],[Float])->Void)?
     private let observe:(AVAudioPCMBuffer)->Void
@@ -738,9 +750,14 @@ final class LocalASRMicrophonePipe:@unchecked Sendable {
     private var lastConverted:ContinuousClock.Instant?
     var convertedAge:Duration?{lock.lock();defer{lock.unlock()};return lastConverted.map{$0.duration(to:ContinuousClock.now)}}
     init?(source:AVAudioFormat,emit:@escaping([Float])->Void,observe:@escaping(AVAudioPCMBuffer)->Void={_ in},enhancedEmit:(([Float],[Float])->Void)?=nil){
+        // VoiceProcessingIO can expose its mono uplink as nine identical
+        // Float32 channels. Automatic 9 -> 1 mixing can produce all zeros.
+        // Feed the rate converter an explicit mono stream at the device rate.
+        extractChannel=source.channelCount>1 && source.commonFormat == .pcmFormatFloat32
         guard source.sampleRate>0,source.channelCount>0,
+            let mono=AVAudioFormat(standardFormatWithSampleRate:source.sampleRate,channels:1),
             let target=AVAudioFormat(commonFormat:.pcmFormatFloat32,sampleRate:16000,channels:1,interleaved:false),
-            let converter=AVAudioConverter(from:source,to:target) else{return nil}
+            let converter=AVAudioConverter(from:extractChannel ? mono:source,to:target) else{return nil}
         self.target=target;self.converter=converter;self.emit=emit;self.observe=observe;self.enhancedEmit=enhancedEmit
         enhanceInput=enhancedEmit != nil && (UserDefaults.standard.object(forKey:"studio.asr.inputEnhancement.v1")==nil || UserDefaults.standard.bool(forKey:"studio.asr.inputEnhancement.v1"))
     }
@@ -776,9 +793,34 @@ final class LocalASRMicrophonePipe:@unchecked Sendable {
             convert(owned)
         }
     }
-    private func convert(_ input:AVAudioPCMBuffer){
+    private func microphoneChannel(_ block:AVAudioPCMBuffer)->AVAudioPCMBuffer? {
+        guard extractChannel else{return block}
+        guard let channels=block.floatChannelData,
+              let mono=AVAudioPCMBuffer(pcmFormat:converter.inputFormat,frameCapacity:block.frameLength),
+              let dst=mono.floatChannelData?[0] else{return nil}
+        let count=Int(block.frameLength),width=Int(block.format.channelCount)
+        let step=block.format.isInterleaved ? width:1
+        func samples(_ c:Int)->UnsafeMutablePointer<Float>{
+            step == 1 ? channels[c]:channels[0].advanced(by:c)
+        }
+        func hasSignal(_ c:Int)->Bool {
+            let p=samples(c)
+            return (0..<count).contains{abs(p[$0*step])>0.000001}
+        }
+        // Keep one channel across blocks. Never sum duplicate or opposite
+        // phase microphones, or switch based on which one is louder.
+        guard selectedChannel<width else{return nil}
+        if !hasSignal(selectedChannel),let live=(0..<width).first(where:hasSignal){selectedChannel=live}
+        let src=samples(selectedChannel)
+        mono.frameLength=block.frameLength
+        if step==1{dst.update(from:src,count:count)}
+        else{for i in 0..<count{dst[i]=src[i*step]}}
+        return mono
+    }
+    private func convert(_ block:AVAudioPCMBuffer){
         lock.lock();let live = !closed && !didFail;lock.unlock()
-        guard live,input.format.sampleRate>0,input.frameLength>0 else{return}
+        guard live,block.format.sampleRate>0,block.frameLength>0 else{return}
+        guard let input=microphoneChannel(block) else{markFailed();return}
         if !attemptedDSP{attemptedDSP=true;if enhanceInput{dsp=CallInputDSP()}}
         let activeDSP=dsp?.isEnhanced == true
         if !activeDSP{observe(input)}
@@ -792,6 +834,15 @@ final class LocalASRMicrophonePipe:@unchecked Sendable {
         }
         guard status != .error,conversionError==nil else{markFailed();return}
         guard output.frameLength>0,let data=output.floatChannelData?[0] else{return}
+        if let src=input.floatChannelData?[0] {
+            let silent = !UnsafeBufferPointer(start:data,count:Int(output.frameLength)).contains{abs($0)>0.000001}
+            let active = silent && UnsafeBufferPointer(start:src,count:Int(input.frameLength)).contains{abs($0)>0.003}
+            if health.lostSignal(inputActive:active,outputActive:!silent,seconds:Double(input.frameLength)/input.format.sampleRate){
+                // Existing capture monitor reconnects and invalidates this
+                // generation, so no partial text from a broken turn is sent.
+                markFailed();return
+            }
+        }
         lock.lock();lastConverted=ContinuousClock.now;lock.unlock()
         let count=Int(output.frameLength)
         if activeDSP,let dsp,let enhancedEmit{
@@ -1807,12 +1858,22 @@ struct CallDuplexTimingEvent {
     @Published private(set) var warning=""
     @Published private(set) var recognitionHelp:CallSpeechHelp?
     @Published private(set) var heardText=""
+    @Published private(set) var queuedSpeech=""
     private(set) var lastInputWasTyped=false
     @Published private(set) var replyText=""
     @Published private(set) var currentSentence=""
     @Published private(set) var captionRunID:UUID?
     @Published private(set) var currentSentenceDuration:TimeInterval?
     @Published private(set) var latestLatency:CallLatencySample?
+    // Last call only. No audio, content or persistent diagnostics.
+    private(set) var recentTimings:[CallLatencySample]=[]
+    // Totals include turns which fail, are cancelled, or never reach first playback.
+    // Last-call only, bounded by the four origins. No user content.
+    private(set) var timingAttemptCounts:[CallTimingOrigin:Int]=[:]
+    private var timingPlaybackCounts=CallTimingPlaybackCounts()
+    var callTimingTooltip:String{timingPlaybackCounts.tooltip(attempts:timingAttemptCounts,recent:recentTimings)}
+    private var firstSupplementAt:ContinuousClock.Instant?
+    private var didMeasureFirstPlayback=false
     @Published private(set) var computerUseEnabled=false
     @Published private(set) var computerApproval:CallComputerApproval?
     @Published private(set) var computerApplications:[WorkAppTarget]=[]
@@ -2004,6 +2065,7 @@ struct CallDuplexTimingEvent {
         }catch{apiClient?.close();apiClient=nil;warning=error.localizedDescription;return}
         if !settings.ttsRoute.local {releaseWarmVoice()}
         prefetchGate.resetPrediction()
+        recentTimings.removeAll();timingAttemptCounts.removeAll();timingPlaybackCounts=CallTimingPlaybackCounts()
         generation=UUID();history=[];pendingTurn=nil;pendingAnswer=nil;pendingSegments=[];completedSpeechSegments=0;heardText="";replyText="";currentSentence="";captionRunID=nil;currentSentenceDuration=nil;latestLatency=nil;latency=nil;shortSpeechCache.removeAll();shortSpeechOrder.removeAll();config=settings;muted=false;warning="";retry.reset()
         setComputerUseEnabled(settings.computerUseEnabled)
         if computerUseEnabled{computerCoordinator?.refresh()}
@@ -2020,7 +2082,7 @@ struct CallDuplexTimingEvent {
         guard active,let cfg=config else{return}
         phase = .connecting;started=nil
         // ASR and voicebank load concurrently, without starting microphone input.
-        if useCallCues{LocalASRSession.prewarm();callAudio.beginDialing(volume:min(1,cfg.volume))}
+        if useCallCues{LocalASRSession.prewarm();callAudio.beginDialing(volume:RingVolume.load(inheriting:cfg.volume))}
         guard usesDefaultSynthesis || warmupOverride != nil else{started=Date();listen();return}
         let id=UUID();generation=id
         prepareVoiceIfNeeded()
@@ -2134,9 +2196,29 @@ struct CallDuplexTimingEvent {
     private static func echoText(_ value:String)->String{
         String(ASRNumberFormatter.normalize(value).lowercased().unicodeScalars.filter{CharacterSet.alphanumerics.contains($0)})
     }
+    // Only a complete, verified utterance may enter the next request. Keep
+    // computer approvals interruptible even while waiting for a response.
+    private var waitingForFirstAudio:Bool {
+        pendingTurn != nil && computerTurnGeneration == nil && computerApproval == nil &&
+            completedSpeechSegments==0 && (phase == .thinking || phase == .synthesizing)
+    }
+    private func takeSpeech(appending text:String = "")->String {
+        let combined=[queuedSpeech,text].filter{!$0.isEmpty}.joined(separator:"\n")
+        queuedSpeech=""
+        return combined
+    }
+    private func enqueueSupplement(_ text:String,id:UUID){
+        if queuedSpeech.isEmpty{firstSupplementAt = .now}
+        queuedSpeech=[queuedSpeech,text].filter{!$0.isEmpty}.joined(separator:"\n")
+        // The previous capture has delivered its final. Rearm only the
+        // microphone, without changing the in-flight request or generation.
+        monitorBarge(id)
+    }
     private func monitorBarge(_ id:UUID){
         guard active,!muted,generation==id,!bargeRunning,!bargeAccepted else{return}
         let captureID=UUID()
+        var beganWhileWaiting=false
+        var legacySupplement=false
         bargeCaptureID=captureID;bargeRunning=true
         duplexBargeRoute=false;verifiedDuplexText=nil;duplexProbeActive=false;captureEcho=[]
         let started=listener.startDuplexBargeIn(ready:{[weak self] in
@@ -2153,6 +2235,7 @@ struct CallDuplexTimingEvent {
         },activityChanged:{[weak self] candidate in
             guard let self,self.active,self.generation==id,self.bargeCaptureID==captureID,!self.muted,!self.bargeAccepted else{return}
             guard let candidate,!Self.echoText(candidate).isEmpty else{
+                if self.verifiedDuplexText==nil{beganWhileWaiting=false}
                 if self.duplexProbeActive{self.timing(.probeInactive,id:id)}
                 self.duplexProbeActive=false;self.prefetchGate.speechChanged(false);return
             }
@@ -2161,6 +2244,7 @@ struct CallDuplexTimingEvent {
             }
             self.rememberEcho()
             let human = !self.isPlaybackEcho(candidate,includeCaptured:true)
+            if human && !self.duplexProbeActive{beganWhileWaiting=self.waitingForFirstAudio}
             if human != self.duplexProbeActive{self.timing(human ? .probeActive:.probeInactive,id:id)}
             self.duplexProbeActive=human
             // A candidate can only throttle *future* speculative synthesis;
@@ -2175,6 +2259,7 @@ struct CallDuplexTimingEvent {
                 // delivery. A detector callback alone must not stop audio.
                 self.duplexBargeRoute=true
                 guard !self.isPlaybackEcho(candidate,includeCaptured:true) else{return false}
+                beganWhileWaiting = beganWhileWaiting || self.waitingForFirstAudio
                 self.verifiedDuplexText=input;self.timing(.fullFinal,id:id)
                 return true
             }
@@ -2184,6 +2269,7 @@ struct CallDuplexTimingEvent {
             let nearby=Self.echoText(self.replyText)
             if !output.isEmpty && (output.contains(input) || (input.count>=4 && input.contains(output))){return false}
             if self.phase == .speaking && !nearby.isEmpty && nearby.contains(input){return false}
+            if self.waitingForFirstAudio{legacySupplement=true;return true}
             self.bargeAccepted=true;self.recordInterrupted();self.cancelComputerTurn()
             self.prefetchGate.end()
             if self.renderingTask != nil{self.fastVoice?.armTurnDiscard()}
@@ -2201,14 +2287,19 @@ struct CallDuplexTimingEvent {
                 // probe, and recheck echo against actual recently played text.
                 let verified=self.verifiedDuplexText != nil && self.verifiedDuplexText==Self.echoText(clean)
                 let accepted=verified && !self.isPlaybackEcho(clean,includeCaptured:true)
+                let origin:CallTimingOrigin = !self.queuedSpeech.isEmpty ? .supplement : (self.pendingTurn == nil ? .spoken : .interruption)
                 self.finishBargeCapture()
-                if accepted{self.commitDuplexBarge(clean,id:id)}
+                if accepted,beganWhileWaiting,self.pendingTurn != nil,self.computerTurnGeneration==nil{
+                    self.enqueueSupplement(clean,id:id)
+                }else if accepted{self.commitDuplexBarge(self.takeSpeech(appending:clean),id:id,origin:origin)}
                 else{self.resumeAfterUnacceptedBarge(id)}
             }else{
                 let accepted=self.bargeAccepted
                 self.finishBargeCapture();self.bargeAccepted=false
-                if accepted{
-                    if clean.unicodeScalars.contains(where:CharacterSet.alphanumerics.contains){self.respond(clean)}
+                if legacySupplement,self.pendingTurn != nil,!self.isPlaybackEcho(clean,includeCaptured:true){
+                    self.enqueueSupplement(clean,id:id)
+                }else if accepted{
+                    if clean.unicodeScalars.contains(where:CharacterSet.alphanumerics.contains){let origin:CallTimingOrigin=self.queuedSpeech.isEmpty ? .interruption : .supplement;self.respond(self.takeSpeech(appending:clean),origin:origin)}
                     else{self.listen()}
                 }else{self.resumeAfterUnacceptedBarge(id)}
             }
@@ -2227,7 +2318,7 @@ struct CallDuplexTimingEvent {
             else{finishBargeCapture()}
         }
     }
-    private func commitDuplexBarge(_ final:String,id:UUID){
+    private func commitDuplexBarge(_ final:String,id:UUID,origin:CallTimingOrigin){
         guard active,!muted,generation==id,final.unicodeScalars.contains(where:CharacterSet.alphanumerics.contains) else{return}
         // The sole commit path. If AI already finished, history is already
         // committed and pendingTurn is nil; never append that turn twice.
@@ -2243,7 +2334,7 @@ struct CallDuplexTimingEvent {
         pendingTurn=nil;pendingAnswer=nil;pendingSegments=[];completedSpeechSegments=0
         currentSentence="";captionRunID=nil;currentSentenceDuration=nil;replyText="";phase = .listening;warning=""
         bargeAccepted=false
-        respond(final)
+        respond(final,origin:origin)
     }
     private func resumeAfterUnacceptedBarge(_ id:UUID){
         guard active,generation==id,!muted else{return}
@@ -2264,6 +2355,9 @@ struct CallDuplexTimingEvent {
     /// watchdog is longer than a normal full-recognition window.
     private func resumeListeningAfterPlayback(_ id:UUID){
         guard active,generation==id else{return}
+        // History already includes the entire spoken answer. Send the queued
+        // lines together exactly once, in the order the user spoke them.
+        if !muted,!queuedSpeech.isEmpty{respond(takeSpeech(),origin:.supplement);return}
         if !muted,bargeRunning,duplexBargeRoute,listener.canContinueAfterPlayback{
             let capture=bargeCaptureID
             duplexPlaybackEnded=true;phase = .listening;timing(.retainCapture,id:id);listener.playbackEnded()
@@ -2378,15 +2472,21 @@ struct CallDuplexTimingEvent {
         guard !text.isEmpty,text.count<=4000 else{return false}
         cancelCurrentTurn()
         recognitionHelp=nil
-        respond(text,typed:true)
+        respond(text,origin:.typed)
         return true
     }
-    private func respond(_ text:String,typed:Bool=false) {
+    private func respond(_ text:String,origin:CallTimingOrigin = .spoken) {
+        let typed=origin == .typed
         guard active else{return}
         // One call request per finalized turn; completed sentences are separated
         // in the input instead of sending unstable partial ASR revisions.
         let segmented=typed ? text : Self.sentencePieces(text,flush:true).pieces.joined(separator:"\n")
-        latency=typed ? nil : CallLatencyTrace(endpoint:listener.lastFinalizedSpeechTail);latestLatency=nil
+        let now=ContinuousClock.now
+        let wait=origin == .supplement ? firstSupplementAt?.duration(to:now) : nil
+        firstSupplementAt=nil;didMeasureFirstPlayback=false
+        timingAttemptCounts[origin,default:0]+=1
+        latency=CallLatencyTrace(endpoint:origin == .spoken ? listener.lastFinalizedSpeechTail : nil,now:now,origin:origin,queueWait:wait)
+        latestLatency=nil
         lastInputWasTyped=typed;heardText=text;replyText="";currentSentence="";captionRunID=nil;currentSentenceDuration=nil;pendingTurn=ChatMessage(role:"user",content:segmented.isEmpty ? text:segmented);pendingAnswer=nil;pendingSegments=[];completedSpeechSegments=0
         runPending()
     }
@@ -2470,7 +2570,7 @@ struct CallDuplexTimingEvent {
         let id=UUID();generation=id;prefetchGate.begin(id)
         resetEcho()
         phase=pendingAnswer==nil ? .thinking:.synthesizing
-        let persona=config.persona+"\n当前是实时语音通话。第一句先直接接住重点，说一个完整自然的短句；必要细节后续自然展开。使用自然中英文标点和停顿，不把一个词、数字或缩写拆开。自然口语，无 Markdown、代码、长列表或动作旁白。"
+        let persona=config.persona+"\n当前是实时语音通话。先直接回答，第一句尽量用四到六个字的完整短句，以句号或问号结尾。不要用空泛的应声或复述拖延。需要时再自然补充。使用自然中英文标点和停顿，不把一个词、数字或缩写拆开。自然口语，无 Markdown、代码、长列表或动作旁白。"
         let textStream=AsyncThrowingStream<String,Error>.makeStream()
         let audioStream=AsyncThrowingStream<(String,URL),Error>.makeStream()
         let fullMessages=Array(history.suffix(24))+[turn]
@@ -2527,6 +2627,7 @@ struct CallDuplexTimingEvent {
                     let speculative = !self.speechFiles.isEmpty
                     let pressure=self.duplexProbeActive
                     if self.phase != .speaking{self.phase = .synthesizing;self.currentSentence=sentence}
+                    self.latency?.noteFirstRender(cached:cached)
                     self.timing(.renderStart,id:id)
                     let renderBegan=ProcessInfo.processInfo.systemUptime
                     let wav=try await self.renderSentence(sentence,config:config,id:id,speculative:speculative)
@@ -2554,8 +2655,12 @@ struct CallDuplexTimingEvent {
                     prefetchGate.playbackStarted(duration:currentSentenceDuration)
                     timing(.playStart,id:id)
                     do{try await player.play(file,volume:config.volume,onStart:{[weak self] instant in
-                        guard let self,self.active,self.generation==id,self.latestLatency==nil,let trace=self.latency else{return}
-                        self.latestLatency=trace.finish(instant)
+                        guard let self,self.active,self.generation==id,!self.didMeasureFirstPlayback,let trace=self.latency else{return}
+                        self.didMeasureFirstPlayback=true
+                        let sample=trace.finish(instant)
+                        self.recentTimings=Array(self.recentTimings.suffix(19))+[sample]
+                        self.timingPlaybackCounts.record(sample)
+                        if trace.origin == .spoken {self.latestLatency=sample}
                     })}
                     catch{timing(.playCancelled,id:id);removeSpeechFile(file);throw error}
                     timing(.playEnd,id:id)
@@ -2703,8 +2808,12 @@ struct CallDuplexTimingEvent {
         guard active,generation==id,!Task.isCancelled,!bargeAccepted else{throw CancellationError()}
         buffer.cancelSettle()
         if !delta.isEmpty{
-            if latency?.delta==nil{timing(.firstDelta,id:id)}
-            replyText+=delta;latency?.noteDelta()
+            // Visible answer only; ignore whitespace, markup and punctuation-only
+            // chunks for the first useful text milestone. Never alter the fed text.
+            if let trace=latency,trace.delta==nil,delta.unicodeScalars.contains(where:CharacterSet.alphanumerics.contains){
+                timing(.firstDelta,id:id);latency?.noteDelta()
+            }
+            replyText+=delta
         }
         // The API already has a bounded visible-text limit. Do not discard the
         // old 360-character tail; each natural phrase is bounded locally.
@@ -2749,6 +2858,7 @@ struct CallDuplexTimingEvent {
         muted.toggle()
         if started==nil{return}
         if muted{
+            queuedSpeech="";firstSupplementAt=nil
             if bargeAccepted{interrupt();return}
             stopBarge()
             if [.listening,.connecting,.recovering].contains(phase){
@@ -2762,6 +2872,7 @@ struct CallDuplexTimingEvent {
         cancelCurrentTurn();listen()
     }
     private func cancelCurrentTurn(){
+        queuedSpeech="";firstSupplementAt=nil
         if renderingTask != nil{fastVoice?.armTurnDiscard()}
         generation=UUID();recordInterrupted();cancelComputerTurn();prefetchGate.end();job?.cancel();job=nil;streamingTask?.cancel();streamingTask=nil;renderingTask?.cancel();renderingTask=nil
         retryTask?.cancel();retryTask=nil;stopBarge();listener.stop();player.stop();clearSpeechFiles()
@@ -2775,6 +2886,7 @@ struct CallDuplexTimingEvent {
         else{listen()}
     }
     func hangUp(){
+        queuedSpeech="";firstSupplementAt=nil
         let cfg=config;cancelComputerTurn(clearSelection:true);generation=UUID();prefetchGate.end();prefetchGate.resetPrediction();job?.cancel();job=nil;streamingTask?.cancel();streamingTask=nil;renderingTask?.cancel();renderingTask=nil
         retryTask?.cancel();retryTask=nil;stopBarge();listener.stop();player.stop();retry.reset();listenReadyAt=nil;clearSpeechFiles()
         releaseWarmVoice();resetEcho()

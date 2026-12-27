@@ -29,6 +29,8 @@ import Foundation
  let exact="版本 2.6.11，访问 example.com。";let stale=i.result;precondition(c.submitTypedTurn("  "+exact+"  "));stale?("晚到识别")
  try await wait{c.phase == .listening && o.played.count==1}
  precondition(turns==[[exact]] && c.latestLatency==nil)
+ precondition(c.recentTimings.count==1 && c.recentTimings[0].origin == .typed && c.recentTimings[0].estimatedSpeechEndToPlaybackMS==nil)
+ precondition(c.timingAttemptCounts[.typed]==1)
  c.toggleMute();precondition(c.phase == .muted && c.submitTypedTurn("慢请求"))
  try await wait{turns.count==2};precondition(c.submitTypedTurn("新请求"))
  try await wait{c.phase == .muted && o.played.count==2};try await Task.sleep(for:.milliseconds(420))
@@ -37,6 +39,8 @@ import Foundation
  precondition(c.submitTypedTurn("长播放"));try await wait{o.played.last=="长播放。"}
  precondition(c.submitTypedTurn("再来"));try await wait{c.phase == .listening && turns.count==5}
  i.result?("语音接续");try await wait{c.phase == .listening && turns.count==6}
+ precondition(c.timingAttemptCounts[.typed]==5 && c.timingAttemptCounts[.spoken]==1)
+ precondition(c.recentTimings.filter{$0.origin == .typed}.count<5)
  c.hangUp();precondition(!c.submitTypedTurn("挂断") && turns.last?.last=="语音接续" && !turns.flatMap{$0}.contains("晚到识别"))
  print("PASS disconnected, invalid, unicode, stale capture, typed API+playback, muted, preempt stale reply, preempt speech, resume microphone, hang-up")
  }

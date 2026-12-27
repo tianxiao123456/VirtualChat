@@ -720,3 +720,21 @@
 "发送通话文字" = "Nachricht im Anruf senden";
 
 "最多输入 4000 个字符" = "Maximal 4.000 Zeichen";
+
+"补充已排队" = "Ergänzung vorgemerkt";
+"铃声音量" = "Klingeltonlautstärke";
+
+
+"跟随当前陪聊连接 · 自动选 Flash" = "Chat-Verbindung nutzen · Flash automatisch";
+"本连接的通话模型" = "Anrufmodell für diese Verbindung";
+"当前：" = "Aktuell: ";
+"恢复自动选择 Flash" = "Automatische Flash-Auswahl wiederherstellen";
+"恢复服务配置的模型" = "Konfiguriertes Dienstmodell wiederherstellen";
+"输入其他模型 ID…" = "Andere Modell-ID eingeben…";
+"自动选 Flash" = "Flash automatisch auswählen";
+"自定义通话模型" = "Benutzerdefiniertes Anrufmodell";
+"当前连接下的模型 ID" = "Modell-ID dieser Verbindung";
+"更改语音通话模型？" = "Sprachanrufmodell ändern?";
+"确认切换" = "Wechsel bestätigen";
+"此更改只影响语音通话，可能增加等待时间或费用。若模型不可用，将无法接通。" = "Diese Änderung betrifft nur Sprachanrufe. Wartezeit oder Kosten können steigen. Ist das Modell nicht verfügbar, ist kein Verbindungsaufbau möglich.";
+"连接或可用模型已变化，请重新选择。" = "Die Verbindung oder die verfügbaren Modelle haben sich geändert. Bitte erneut auswählen.";

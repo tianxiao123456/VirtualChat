@@ -6,6 +6,7 @@ struct APIConnectionPanel: View {
     @Binding var base: String
     @Binding var modelID: String
     @Binding var key: String
+    var onModels:([String])->Void = {_ in}
     @State private var models = [String]()
     @State private var modelSearch = ""
     @State private var status = ""
@@ -160,7 +161,7 @@ struct APIConnectionPanel: View {
                 guard !Task.isCancelled,operation == id,
                       !APIExtras.credentialDestinationChanged(from:requestBase,to:base),
                       requestKey == key else { return }
-                models=results; succeeded=true
+                models=results; onModels(results); succeeded=true
                 status=results.isEmpty ? "服务已响应，但没有返回可用模型。请检查账号或本机模型。" : "已获取模型列表。请选择需要的模型。"
             } catch {
                 guard !Task.isCancelled,operation == id else { return }

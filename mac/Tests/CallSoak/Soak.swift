@@ -1,7 +1,16 @@
 import Foundation
 import AVFoundation
 @MainActor enum TestTap {
- static let format=AVAudioFormat(commonFormat:.pcmFormatFloat32,sampleRate:16000,channels:1,interleaved:false)!
+ static let simulateVoiceProcessing=ProcessInfo.processInfo.environment["QA_VP_CHANNELS"]=="1"
+ static var format=AVAudioFormat(standardFormatWithSampleRate:16000,channels:1)!
+ static func inputFormat(duringReply:Bool)->AVAudioFormat {
+   if simulateVoiceProcessing {
+     let tag=duringReply ? (kAudioChannelLayoutTag_DiscreteInOrder | 9):kAudioChannelLayoutTag_Mono
+     format=AVAudioFormat(commonFormat:.pcmFormatFloat32,sampleRate:48000,interleaved:false,channelLayout:AVAudioChannelLayout(layoutTag:tag)!)
+     print("INPUT",format.channelCount,format.sampleRate)
+   }
+   return format
+ }
  static weak var pipe:LocalASRMicrophonePipe?
  static var onsets=[Int:Double](),firsts=Set<Int>()
  static func partial(){let i=index;guard let t=onsets[i],firsts.insert(i).inserted else{return};print("PARTIAL",i,"onset_to_internal_partial_ms",(now()-t)*1000)}
@@ -11,7 +20,17 @@ import AVFoundation
  static var stress=false
  static var index=0, began=0.0,ends=[Int:Double](),requests=[Int:Double](), outputs=[Int:Double](), recognized=[Int:String]()
  static func now()->Double{ProcessInfo.processInfo.systemUptime}
- static func feed(_ v:[Float]){let b=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(v.count))!; b.frameLength=AVAudioFrameCount(v.count);v.withUnsafeBufferPointer{b.floatChannelData![0].update(from:$0.baseAddress!,count:v.count)};pipe?.enqueue(b)}
+ static func feed(_ v:[Float]){
+   // Repeat the 16 kHz fixture at the device clock. One uplink is mirrored
+   // across the channels just as in the built-in voice-processing tap.
+   let samples=simulateVoiceProcessing ? v.flatMap{[$0,$0,$0]}:v
+   let b=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(samples.count))!
+   b.frameLength=AVAudioFrameCount(samples.count)
+   samples.withUnsafeBufferPointer{src in
+     for c in 0..<Int(format.channelCount){b.floatChannelData![c].update(from:src.baseAddress!,count:samples.count)}
+   }
+   pipe?.enqueue(b)
+ }
  static func load(_ p:String)throws->[Float]{let f=try AVAudioFile(forReading:URL(fileURLWithPath:p));let b=AVAudioPCMBuffer(pcmFormat:f.processingFormat,frameCapacity:AVAudioFrameCount(f.length))!;try f.read(into:b);var x=Array(UnsafeBufferPointer(start:b.floatChannelData![0],count:Int(b.frameLength)));while abs(x.last ?? 1)<0.003{x.removeLast()};return x}
 }
 @MainActor final class Output:CallPlaying{
@@ -25,7 +44,7 @@ import AVFoundation
  @MainActor static func main()async throws{
  setbuf(stdout,nil);let dir=CommandLine.arguments[1];TestTap.stress=ProcessInfo.processInfo.environment["QA_STRESS"]=="1";let clips=try (0..<4).map{try TestTap.load(dir+"/\($0).wav")}
  UserDefaults.standard.set("local",forKey:"studio.asr.engine.v1")
- UserDefaults.standard.set("zh",forKey:LocalASRSession.languageKey)
+ UserDefaults.standard.set(TestTap.simulateVoiceProcessing ? "bilingual":"zh",forKey:LocalASRSession.languageKey)
  let listener=LocalASRMicrophoneListener(),output=Output()
  let fakeVoice:((String,String,CustomVoiceProfile?) async throws ->URL)?=TestTap.stress ? {_,_,_ in
  let f=URL(fileURLWithPath:dir+"/stress-audio.wav"),out=URL(fileURLWithPath:dir+"/.virtualchat-duplex-"+UUID().uuidString+".wav");try FileManager.default.copyItem(at:f,to:out);return out

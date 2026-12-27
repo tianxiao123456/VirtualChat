@@ -720,3 +720,21 @@
 "发送通话文字" = "Send call message";
 
 "最多输入 4000 个字符" = "Maximum 4,000 characters";
+
+"补充已排队" = "Follow-up queued";
+"铃声音量" = "Ringtone volume";
+
+
+"跟随当前陪聊连接 · 自动选 Flash" = "Follow chat connection · Auto Flash";
+"本连接的通话模型" = "Call model for this connection";
+"当前：" = "Current: ";
+"恢复自动选择 Flash" = "Restore automatic Flash selection";
+"恢复服务配置的模型" = "Restore configured service model";
+"输入其他模型 ID…" = "Enter another model ID…";
+"自动选 Flash" = "Auto-select Flash";
+"自定义通话模型" = "Custom call model";
+"当前连接下的模型 ID" = "Model ID on this connection";
+"更改语音通话模型？" = "Change the voice call model?";
+"确认切换" = "Confirm switch";
+"此更改只影响语音通话，可能增加等待时间或费用。若模型不可用，将无法接通。" = "This change affects voice calls only and may increase delays or costs. Calls cannot connect if the model is unavailable.";
+"连接或可用模型已变化，请重新选择。" = "The connection or available models changed. Select again.";

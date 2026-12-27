@@ -273,6 +273,10 @@ struct ModelControlView: View {
             do {
                 let items=try await APIExtras.models(base:capturedBase,apiKey:capturedKey)
                 guard !Task.isCancelled,refreshID==token else{return}
+                if selection.isEmpty,base==capturedBase,(try? KeyStore.load(baseURL:base))==capturedKey,
+                   let encoded=try? JSONEncoder().encode(CallModelPolicy.Catalog(base:base,models:items)){
+                    UserDefaults.standard.set(encoded,forKey:CallModelPolicy.catalogKey)
+                }
                 models=items;fetched=true;loading=false;refreshTask=nil
             } catch {
                 guard !Task.isCancelled,refreshID==token else{return}

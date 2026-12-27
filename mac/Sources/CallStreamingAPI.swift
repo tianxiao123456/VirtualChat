@@ -251,6 +251,33 @@ enum CallStreamingAPI {
         return try await client.reply(messages: messages, persona: persona, onDelta: onDelta)
     }
 
+    // Call-specific translation of the lowest supported effort. Unknown
+    // compatible servers receive no vendor fields in automatic mode.
+    static func flashOptions(url:URL,model:String)->[String:Any]? {
+        guard url.scheme=="https",url.port==nil || url.port==443 else{return nil}
+        let id=model.lowercased(),host=url.host?.lowercased() ?? ""
+        guard id.contains("flash") else{return nil}
+        switch host {
+        case "open.bigmodel.cn","api.z.ai":
+            if id.hasPrefix("glm-5.3-flash") || id.hasPrefix("glm-5.4-flash"){return ["reasoning_effort":"low"]}
+            if id.hasPrefix("glm-4.5-flash") || id.hasPrefix("glm-4.7-flash"){return ["thinking":["type":"disabled"]]}
+        case "generativelanguage.googleapis.com":
+            if id.hasPrefix("gemini-2.5-flash"){return ["reasoning_effort":"none"]}
+            if id.hasPrefix("gemini-3-flash") || id.hasPrefix("gemini-3.1-flash-lite"){return ["reasoning_effort":"minimal"]}
+        case "api.deepseek.com":
+            if id.hasPrefix("deepseek-v4-flash"){return ["thinking":["type":"disabled"]]}
+        case "dashscope.aliyuncs.com","dashscope-intl.aliyuncs.com","dashscope-us.aliyuncs.com","cn-hongkong.dashscope.aliyuncs.com":
+            if id.hasPrefix("qwen") && id.contains("-flash"){return ["enable_thinking":false]}
+        default:break
+        }
+        return nil
+    }
+    static func reasoningOptions(url:URL,model:String,effort:String?)->[String:Any] {
+        guard let effort else{return [:]}
+        if effort=="low",let fields=flashOptions(url:url,model:model){return fields}
+        return ["reasoning_effort":effort]
+    }
+
     private static func perform(client: Client, messages: [ChatMessage], persona: String,
                                 onDelta: @escaping @Sendable (String) async throws -> Void) async throws -> String {
         try Task.checkCancellation()
@@ -274,7 +301,7 @@ enum CallStreamingAPI {
             base = try ChatAPI.anthropicBody(model: model, history: history, reasoningEffort: effort)
         } else {
             var body: [String: Any] = ["model": model, "messages": history]
-            if let effort { body["reasoning_effort"] = effort }
+            body.merge(reasoningOptions(url:url,model:model,effort:effort)){_,new in new}
             base = body
         }
         func request(stream: Bool) throws -> URLRequest {

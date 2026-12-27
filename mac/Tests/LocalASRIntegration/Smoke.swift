@@ -192,6 +192,43 @@ private final class SampleProbe:@unchecked Sendable{
         precondition(copied.audio.count==closedCount)
         print("PASS audio-tap path owns borrowed samples, serial resampling and closed-queue cancellation")
 
+        // After the first reply the built-in mic exposes the processed mono
+        // uplink on nine channels. Frame counts alone missed silent downmix.
+        for (width,packed,live) in [(1,false,0),(9,false,0),(9,false,8),(9,true,6),(2,false,0)] {
+            let tag:AudioChannelLayoutTag = width==9 ? (kAudioChannelLayoutTag_DiscreteInOrder | 9) :
+                (width==1 ? kAudioChannelLayoutTag_Mono:kAudioChannelLayoutTag_Stereo)
+            let layout=AVAudioChannelLayout(layoutTag:tag)!
+            let format=AVAudioFormat(commonFormat:.pcmFormatFloat32,sampleRate:48000,interleaved:packed,channelLayout:layout)
+            let block=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:5184)!
+            block.frameLength=5184
+            let capture=SampleProbe()
+            let mic=LocalASRMicrophonePipe(source:format,emit:{capture.append($0)})!
+            for k in 0..<5184 {
+                let x=Float(sin(Double(k)*0.06)*0.12)
+                for c in 0..<width {
+                    let sample:Float = width==2 && c==1 ? -x : (live==0 || c==live ? x:0)
+                    block.floatChannelData![packed ? 0:c][packed ? k*width+c:k]=sample
+                }
+            }
+            for _ in 0..<3 {mic.enqueue(block)}
+            let deadline=ContinuousClock.now.advanced(by:.seconds(2))
+            while capture.audio.count<5000 && ContinuousClock.now<deadline && !mic.failed{
+                try await Task.sleep(for:.milliseconds(10))
+            }
+            let audio=capture.audio
+            precondition(!mic.failed && (5000...5300).contains(audio.count))
+            let rms=sqrt(audio.reduce(0.0){$0+Double($1)*Double($1)}/Double(audio.count))
+            precondition((0.075...0.095).contains(rms),"signal lost: channels=\(width), packed=\(packed), RMS=\(rms)")
+            mic.close()
+        }
+        var conversion=CallConversionHealth()
+        for _ in 0..<50 {precondition(!conversion.lostSignal(inputActive:false,outputActive:false,seconds:0.1))}
+        precondition(!conversion.lostSignal(inputActive:true,outputActive:false,seconds:0.1))
+        precondition(!conversion.lostSignal(inputActive:true,outputActive:true,seconds:0.1))
+        precondition(!conversion.lostSignal(inputActive:true,outputActive:false,seconds:0.1))
+        precondition(conversion.lostSignal(inputActive:true,outputActive:false,seconds:0.1))
+        print("PASS microphone amplitude across mono and nine-channel voice processing, sparse/interleaved and opposite-phase channels, silent conversion recovery threshold")
+
         // Fast boundary must require BOTH quiet and stable content, and never
         // aggressively cut a hesitation/lead-in. No partial is sent to API.
         func should(_ text:String,_ quiet:Int,_ stable:Int)->Bool{

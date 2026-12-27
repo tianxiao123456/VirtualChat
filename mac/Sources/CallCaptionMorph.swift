@@ -1,6 +1,49 @@
 import SwiftUI
 import AppKit
 
+/// Reveal only the visible transcript. The call model already owns the
+/// complete text, so presentation never delays a request or changes history.
+enum CallInputTiming {
+    static func count(elapsed:Double,total:Int)->Int {
+        guard total>0,elapsed.isFinite,elapsed>=0 else{return 0}
+        let step=min(0.055,1.4/Double(total))
+        if elapsed>=step*Double(total-1){return total}
+        return 1+Int(elapsed/step)
+    }
+}
+
+struct CallInputCaption:View {
+    let label:LocalizedStringKey
+    let text:String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed=0
+
+    var body:some View {
+        let n=reduceMotion ? text.count:revealed
+        // Transparent suffix reserves the final line breaks and width.
+        HStack(alignment:.firstTextBaseline,spacing:4) {
+            Text(label).fixedSize()
+            (Text(verbatim:String(text.prefix(n))) + Text(verbatim:String(text.dropFirst(n))).foregroundColor(.clear))
+                .lineLimit(2)
+        }
+        .font(.caption).foregroundStyle(.secondary).frame(maxWidth:360)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(Text(label) + Text(verbatim:" "+text))
+        .task(id:reduceMotion){
+            guard !reduceMotion else{revealed=text.count;return}
+            let start=ContinuousClock.now,total=text.count
+            while !Task.isCancelled && revealed<total {
+                let delta=start.duration(to:.now).components
+                let elapsed=Double(delta.seconds)+Double(delta.attoseconds)/1e18
+                let next=CallInputTiming.count(elapsed:elapsed,total:total)
+                if next != revealed{revealed=next}
+                if next==total{return}
+                do{try await Task.sleep(for:.milliseconds(16))}catch{return}
+            }
+        }
+    }
+}
+
 /// Estimate reveal timing from the actual WAV duration. The local voicebank
 /// does not provide word alignment, so this is a paced grapheme preview, not
 /// a claim of phoneme-accurate subtitles.

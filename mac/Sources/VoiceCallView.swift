@@ -18,6 +18,19 @@ struct VoiceCallPage: View {
     var onShowCaptionHere:(()->Void)?=nil
     var captionStartedAt:ContinuousClock.Instant?=nil
     var onRestoreFloatingCaption:(()->Void)?=nil
+    // Passed explicitly even when "current" follows a named chat connection.
+    // Identical provider endpoints can belong to different accounts.
+    var defaultProfileID=""
+    @AppStorage(CallModelPolicy.catalogKey) private var catalogData=Data()
+    @AppStorage(CallModelPolicy.pinKey) private var modelPins=Data()
+    private typealias Choice=CallModelPolicy.Choice
+    @State private var pendingChoice:Choice?
+    @State private var afterSheetChoice:Choice?
+    @Environment(\.locale) private var locale
+    private func tr(_ key:String)->String{AppLanguage.localized(key,locale:locale)}
+    private func finishModelSheet(){pendingChoice=afterSheetChoice;afterSheetChoice=nil}
+    @State private var editingModel=false
+    @State private var manualModel=""
     @AppStorage(CallBallPreference.computerUseKey) private var computerUseEnabled=false
     @AppStorage("studio.asr.language.v1") private var asrLanguage="zh"
     @AppStorage(CallBallPreference.enabledKey) private var floatingBallEnabled=true
@@ -34,23 +47,70 @@ struct VoiceCallPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var providers:[CallProvider] { (try? JSONDecoder().decode([CallProvider].self,from:providerData)) ?? [] }
     private var selected:CallProvider? {providers.first{$0.id.uuidString==selection}}
-    private var sharedSelection:(SavedAPIProfile,SavedAPIModel)? {
-        let parts=selection.split(separator:":").map(String.init)
-        guard parts.count==3,parts[0]=="shared",let profile=savedAPIProfiles.profile(parts[1]),
-              let model=profile.models.first(where:{$0.id.uuidString==parts[2]}) else{return nil}
+    private struct Source {
+        let base:String
+        let account:String
+        let current:String
+        let models:[String]
+        let name:String
+        let legacyManual:Bool
+        let explicitLow:Bool
+        var scope:String{CallModelPolicy.scope(base,account:account)}
+        var automatic:String{CallModelPolicy.automatic(current:current,models:models)}
+    }
+    private func savedSource(_ route:String)->(SavedAPIProfile,SavedAPIModel?)? {
+        let parts=route.split(separator:":").map(String.init)
+        guard parts.count>=2,let profile=savedAPIProfiles.profile(parts[1]) else{return nil}
+        if parts.count==2,parts[0]=="auto"{return (profile,nil)}
+        guard parts.count==3,parts[0]=="shared",let model=profile.models.first(where:{$0.id.uuidString==parts[2]}) else{return nil}
         return (profile,model)
     }
+    private func source(for route:String)->Source? {
+        if route=="current" {
+            if !defaultProfileID.isEmpty {
+                guard let p=savedAPIProfiles.profile(defaultProfileID),
+                    let endpoint=try? ChatAPI.endpoint(defaultSettings.baseURL),
+                    let saved=try? ChatAPI.endpoint(p.baseURL),endpoint==saved else{return nil}
+                return .init(base:p.baseURL,account:"profile:"+p.id.uuidString,current:defaultSettings.model,models:p.models.map(\.model),name:p.name,legacyManual:false,explicitLow:currentLow)
+            }
+            return .init(base:defaultSettings.baseURL,account:"default",current:defaultSettings.model,models:CallModelPolicy.Catalog.read(catalogData,base:defaultSettings.baseURL),name:"当前陪聊 API",legacyManual:false,explicitLow:currentLow)
+        }
+        if let (p,m)=savedSource(route) {
+            return .init(base:p.baseURL,account:"profile:"+p.id.uuidString,current:m?.model ?? p.models.first?.model ?? "",models:p.models.map(\.model),name:p.name,legacyManual:m != nil,explicitLow:currentLow)
+        }
+        if let p=providers.first(where:{$0.id.uuidString==route}){
+            return .init(base:p.baseURL,account:"call:"+p.id.uuidString,current:p.model,models:[p.model],name:p.name,legacyManual:true,explicitLow:p.lowReasoning)
+        }
+        return nil
+    }
+    private var activeSource:Source?{source(for:selection)}
     private var config:APISettings {
-        if let selected {return selected.settings}
-        if let (profile,model)=sharedSelection{return .init(baseURL:profile.baseURL,model:model.model,reasoningEffort:currentLow ? "low":nil)}
-        // Do not inherit a possibly incompatible reasoning option from chat.
-        // A user can explicitly enable low reasoning for models that support it.
-        var value=defaultSettings
-        value.reasoningEffort=currentLow ? "low":nil
-        return value
+        guard let source=activeSource else{return .init(baseURL:"",model:"",reasoningEffort:nil)}
+        let pin=CallModelPolicy.Pin.read(modelPins,scope:source.scope)
+        let id=pin ?? (source.legacyManual ? source.current:source.automatic)
+        let knownFast=(try? ChatAPI.endpoint(source.base)).flatMap{CallStreamingAPI.flashOptions(url:$0,model:id)} != nil
+        // Unknown/incompatible endpoints receive no automatic vendor fields.
+        // Retain low effort only for explicitly selected configurations there.
+        let low=knownFast || ((pin != nil || source.legacyManual) && source.explicitLow)
+        return .init(baseURL:source.base,model:id,reasoningEffort:low ? "low":nil)
     }
     private var host:String { (try? ChatAPI.endpoint(config.baseURL).host) ?? "尚未配置" }
-    private var title:String {selected?.name ?? sharedSelection.map{$0.0.name+" · "+$0.1.model} ?? "当前 API"}
+    private var title:String {activeSource?.name ?? "当前 API"}
+    private func propose(_ route:String,model:String?,afterSheet:Bool=false) {
+        guard !call.active,let s=source(for:route),!s.scope.isEmpty else{return}
+        let clean=model?.trimmingCharacters(in:.whitespacesAndNewlines)
+        let effective=clean ?? s.automatic
+        guard ModelSelection.validModel(effective) else{return}
+        let choice=Choice(route:route,scope:s.scope,model:clean,effective:effective,provider:s.name)
+        if afterSheet{afterSheetChoice=choice}else{pendingChoice=choice}
+    }
+    private func confirm(_ choice:Choice){
+        guard let s=source(for:choice.route),
+              let updated=choice.confirmed(pins:modelPins,active:call.active,liveScope:s.scope,liveAuto:s.automatic) else{
+            issue=tr("连接或可用模型已变化，请重新选择。");return
+        }
+        modelPins=updated;selection=choice.route;issue=""
+    }
     @Environment(\.studioTone) private var studioTone
     private var accent:Color {studioTone.accent(scheme)}
     // The timer is set only after the voicebank prewarm completes. Keeping the
@@ -71,27 +131,48 @@ struct VoiceCallPage: View {
                     .transition(.identity)
                 }
                 Menu {
-                    Button {selection="current";issue=""} label:{
-                        Label("当前陪聊 API",systemImage:selection=="current" ? "checkmark.circle.fill" : "circle")
+                    Button {propose("current",model:nil)} label:{
+                        Label("跟随当前陪聊连接 · 自动选 Flash",systemImage:selection=="current" && activeSource.flatMap{CallModelPolicy.Pin.read(modelPins,scope:$0.scope)}==nil ? "checkmark.circle.fill":"circle")
+                    }
+                    if let s=activeSource {
+                        Menu("本连接的通话模型"){
+                            Text(verbatim:tr("当前：")+config.model)
+                            Group {
+                                Button(tr(selected == nil ? "恢复自动选择 Flash":"恢复服务配置的模型")){
+                                    let route=selection.hasPrefix("shared:") ? "auto:"+String(selection.split(separator:":")[1]):selection
+                                    propose(route,model:nil)
+                                }
+                            }
+                            Divider()
+                            ForEach(CallModelPolicy.clean([s.current]+s.models),id:\.self){model in
+                                Button{propose(selection,model:model)}label:{Label(model,systemImage:config.model==model ? "checkmark.circle.fill":"circle")}
+                            }
+                            Button("输入其他模型 ID…"){manualModel="";editingModel=true}
+                        }
                     }
                     ForEach(savedAPIProfiles.profiles){profile in
                         Menu(profile.name){
+                            Button("自动选 Flash"){propose("auto:"+profile.id.uuidString,model:nil)}
+                            Divider()
                             ForEach(profile.models){model in
                                 let id="shared:"+profile.id.uuidString+":"+model.id.uuidString
-                                Button{selection=id;issue=""}label:{Label(model.model,systemImage:selection==id ? "checkmark.circle.fill":"circle")}
+                                Button{propose(id,model:model.model)}label:{Label(model.model,systemImage:selection==id ? "checkmark.circle.fill":"circle")}
                             }
                         }
                     }
                     if !savedAPIProfiles.profiles.isEmpty && !providers.isEmpty{Divider()}
                     ForEach(providers) { p in
-                        Button {selection=p.id.uuidString;issue=""} label:{
+                        Button {propose(p.id.uuidString,model:p.model)} label:{
                             Label(p.name,systemImage:selection==p.id.uuidString ? "checkmark.circle.fill" : "circle")
                         }
                     }
                     Divider()
                     Button("添加 API 服务…"){adding=true}.disabled(providers.count>=12)
                     Button("配置当前 API…",action:onSettings)
-                    Button(config.reasoningEffort=="low" ? "快速模式：低推理 · 切换为模型默认" : "快速模式：模型默认 · 使用低推理"){toggleFast()}
+                    if let s=activeSource,(CallModelPolicy.Pin.read(modelPins,scope:s.scope) != nil || s.legacyManual),
+                       (try? ChatAPI.endpoint(s.base)).flatMap({CallStreamingAPI.flashOptions(url:$0,model:config.model)})==nil {
+                        Button(config.reasoningEffort=="low" ? "快速模式：低推理 · 切换为模型默认" : "快速模式：模型默认 · 使用低推理"){toggleFast()}
+                    }
                     if selected != nil {
                         Button("迁移所选服务旧 Key…"){confirmMigration=true}
                         Button("移除所选服务…",role:.destructive){confirmRemoval=true}
@@ -163,7 +244,7 @@ struct VoiceCallPage: View {
                 }
                 HStack(spacing:8) {
                     Circle().fill(call.phase == .paused ? Color.orange : (call.active ? accent : Color.secondary.opacity(0.5))).frame(width:7,height:7)
-                    Text(LocalizedStringKey(call.status)).font(.callout.weight(.medium)).help(call.latestLatency?.tooltip ?? "通话状态")
+                    Text(LocalizedStringKey(call.status)).font(.callout.weight(.medium)).help([call.latestLatency?.tooltip, call.callTimingTooltip].compactMap{$0}.joined(separator:"\n\n"))
                 }.foregroundStyle(.secondary)
                 if !call.warning.isEmpty || !issue.isEmpty {
                     Text(issue.isEmpty ? call.warning : issue).font(.caption).foregroundStyle(.orange)
@@ -180,8 +261,15 @@ struct VoiceCallPage: View {
                         if let url=URL(string:destination){NSWorkspace.shared.open(url)}
                     }.buttonStyle(.bordered).buttonBorderShape(.capsule)
                 }
-                if call.active,!call.heardText.isEmpty,call.phase == .thinking {
-                    Text((call.lastInputWasTyped ? "你：" : "已识别：")+String(call.heardText.prefix(100))).font(.caption).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth:360)
+                if call.active,!call.queuedSpeech.isEmpty {
+                    let latest=call.queuedSpeech.split(separator:"\n").last ?? ""
+                    CallInputCaption(label:"补充已排队",text:String(latest.prefix(100))).id(call.queuedSpeech)
+                } else if call.active,!call.heardText.isEmpty,call.phase == .thinking || call.phase == .synthesizing {
+                    if call.lastInputWasTyped {
+                        Text("你："+String(call.heardText.prefix(100))).font(.caption).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth:360)
+                    }else{
+                        CallInputCaption(label:"已识别：",text:String(call.heardText.prefix(100))).id(call.heardText)
+                    }
                 }
                 if call.canSkip{Button("跳过本轮"){call.interrupt()}.buttonStyle(.borderless).font(.caption)}
             }.frame(height:102,alignment:.top)
@@ -253,7 +341,22 @@ struct VoiceCallPage: View {
         .sheet(item:Binding(get:{call.computerApproval},set:{_ in})) { approval in
             CallComputerApprovalSheet(call:call,approval:approval)
         }
-        .sheet(isPresented:$adding) { CallProviderForm(count:providers.count,onSave:add) }
+        .sheet(isPresented:$editingModel,onDismiss:finishModelSheet) {
+            VStack(alignment:.leading,spacing:14){
+                Text("自定义通话模型").font(.headline)
+                TextField("当前连接下的模型 ID",text:$manualModel).textFieldStyle(.roundedBorder)
+                HStack{Spacer();Button("取消"){editingModel=false}.keyboardShortcut(.cancelAction)
+                    Button("下一步"){propose(selection,model:manualModel,afterSheet:true);editingModel=false}
+                        .keyboardShortcut(.defaultAction).disabled(!ModelSelection.validModel(manualModel))}
+            }.padding(22).frame(width:380)
+        }
+        .alert("更改语音通话模型？",isPresented:Binding(get:{pendingChoice != nil},set:{if !$0{pendingChoice=nil}}),presenting:pendingChoice){ choice in
+            Button("取消",role:.cancel){}
+            Button("确认切换"){confirm(choice)}
+        } message:{ choice in
+            Text(verbatim:tr("此更改只影响语音通话，可能增加等待时间或费用。若模型不可用，将无法接通。")+"\n"+choice.provider+" · "+choice.effective)
+        }
+        .sheet(isPresented:$adding,onDismiss:finishModelSheet) { CallProviderForm(count:providers.count,onSave:add) }
         .confirmationDialog("迁移旧版通话 API Key？",isPresented:$confirmMigration,titleVisibility:.visible) {
             Button("取消",role:.cancel){}
             Button("迁移"){migrateSelected()}
@@ -324,7 +427,7 @@ struct VoiceCallPage: View {
     }
     private func start(){
         issue=""
-        guard selection=="current" || selected != nil || sharedSelection != nil else{issue="已保存的通话服务不存在，请重新选择。";return}
+        guard activeSource != nil else{issue="已保存的通话服务不存在，请重新选择。";return}
         guard !blocked else{issue="请先结束其他语音播放或工作任务。";return}
         guard voiceReady else{issue="请先在语音设置安装本地声库，或选择 Google TTS。";return}
         guard CallVolumePreference.valid(volume) else{issue="通话音量超出有效范围。";return}
@@ -332,7 +435,7 @@ struct VoiceCallPage: View {
         do {
             let key: String
             if let selected {try selected.validate();key=try CallKeychain.load(selected.id,baseURL:selected.baseURL)}
-            else if let (profile,_)=sharedSelection {key=try savedAPIProfiles.key(for:profile.id.uuidString,expectedBase:config.baseURL)}
+            else if let (profile,_)=savedSource(selection) {key=try savedAPIProfiles.key(for:profile.id.uuidString,expectedBase:config.baseURL)}
             else {key=try defaultKey()}
             let endpoint=try ChatAPI.endpoint(config.baseURL)
             if key.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
@@ -362,7 +465,7 @@ struct VoiceCallPage: View {
         guard providers.count<12 else{throw CallError("最多保存12个通话服务。")}
         let next=try JSONEncoder().encode(providers+[provider])
         try CallKeychain.save(key,for:provider.id,baseURL:provider.baseURL)
-        providerData=next;selection=provider.id.uuidString;issue="";adding=false
+        providerData=next;issue="";propose(provider.id.uuidString,model:provider.model,afterSheet:true);adding=false
     }
     private func remove(){
         guard let selected,!call.active else{return}

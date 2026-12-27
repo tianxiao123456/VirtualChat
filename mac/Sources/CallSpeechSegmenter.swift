@@ -61,6 +61,9 @@ struct CallSpeechSegmenter {
         guard first else{return 65}
         var m=Measure()
         for c in tail{m.add(c)}
+        // Only shorten the wait for a complete first sentence with an
+        // unambiguous CJK stop. Keep the coalescing window for short fillers.
+        if (4...8).contains(m.east),m.words==0,let last=tail.last,"。！？".contains(last){return 24}
         return (m.words==0 && m.east>0 && m.east<=2) || (m.east==0 && m.words==1) ? 160:65
     }
     /// A bounded, content-free synthesis-work estimate, not a time guarantee.
@@ -286,7 +289,7 @@ struct CallSpeechSegmenter {
                 let confirmedStrong = !edge || final || trailingSpace ||
                     (settled && (ch != "." || hasEllipsis || periodClosed || settledEastAsianPeriod || tinyEnglishStop))
                 let tinyOpening=first && edge && settled && measure.units>0 && (ch != "." || settledEastAsianPeriod || tinyEnglishStop)
-                let sufficient=strong ? (measure.strong || (edge && settled && measure.shortSentence) || tinyOpening) :
+                let sufficient=strong ? (measure.strong || (first && measure.east>=4 && "。！？".contains(ch)) || (edge && settled && measure.shortSentence) || tinyOpening) :
                     (medium ? (ch.isNewline ? measure.strong : measure.weak(first,naturalBudget)) : measure.weak(first,naturalBudget))
                 let confirmed=strong ? confirmedStrong :
                     (!edge || final || trailingSpace || (first && ch=="，") || settled)

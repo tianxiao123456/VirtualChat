@@ -17,7 +17,7 @@ if os.environ.get('QA_STRESS')=='1':
 s=(src/'Sources/VoiceCallCore.swift').read_text();j=s.index('@MainActor final class LocalASRMicrophoneListener');a=s[:j];s=s[j:]
 i=s.index('            let status=AVCaptureDevice.authorizationStatus');f=s.index('            let decoder=',i);s=s[:i]+'            guard self.token==id,!Task.isCancelled else{return}\n'+s[f:]
 i=s.index('                let eng=AVAudioEngine()');f=s.index('                self.captureBegan=',i)
-s=s[:i]+'''                let format=TestTap.format,activity=self.activity
+s=s[:i]+'''                let format=TestTap.inputFormat(duringReply:barge != nil),activity=self.activity
                 guard let pipe=LocalASRMicrophonePipe(source:format,emit:{router.feed($0)},observe:{activity.observe($0)},enhancedEmit:self.automaticEndpoint ? {dry,gate in router.feed(dry,enhanced:gate)}:nil) else{fatalError("fixture format")}
                 self.pipe=pipe;TestTap.pipe=pipe
 '''+s[f:]

@@ -17,7 +17,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>zh-Hant</string><string>en</string><string>ja</string><string>fr</string><string>ko</string><string>de</string></array>
 <key>CFBundleShortVersionString</key><string>2.6.11</string>
-<key>CFBundleVersion</key><string>35</string>
+<key>CFBundleVersion</key><string>38</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>你主动使用语音输入或开始语音通话时访问麦克风，仅用于本机转写，不保存或上传录音。</string>

@@ -3,6 +3,18 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum RingVolume {
+    static let key="studio.call.ringVolume.v1"
+    static func load(inheriting old:Float,defaults:UserDefaults = .standard)->Float {
+        if let number=defaults.object(forKey:key) as? NSNumber,number.floatValue.isFinite {
+            return max(0,min(1,number.floatValue))
+        }
+        let value=old.isFinite ? max(0,min(1,old)):1
+        defaults.set(value,forKey:key)
+        return value
+    }
+}
+
 private struct RingtoneError: LocalizedError {
     let errorDescription: String?
     init(_ reason: String) { errorDescription = reason }
@@ -121,6 +133,7 @@ struct CallRingtoneStore {
     private let store: CallRingtoneStore
     private let assetDirectory: URL?
     private var player: AVAudioPlayer?
+    private var previewGain:Float=1
     private var pending: Task<Void, Never>?
     private var token = UUID()
     static let connectedDuration: TimeInterval = 0.27
@@ -149,9 +162,11 @@ struct CallRingtoneStore {
     }
 
     private func playRingtone(volume: Float, loop: Bool) {
+        previewGain=1
         let choice = store.choice
         if choice != .standard, let rec = store.record(choice),
            let next = try? AVAudioPlayer(data: rec.bytes), start(next, volume: volume * 0.82, loop: loop) {
+            previewGain=0.82
             return
         }
         // If no authorized copy of the preferred song has been supplied, use
@@ -203,11 +218,16 @@ struct CallRingtoneStore {
         }
     }
 
+    func updatePreviewVolume(_ value:Float) {
+        guard value.isFinite else{return}
+        player?.volume=max(0,min(1,value))*previewGain
+    }
     var isPlaying: Bool { player?.isPlaying == true }
 }
 
 struct CallRingtoneSettingsView: View {
-    let volume: Float
+    @Binding var ringVolume:Double
+    private var volume:Float{Float(ringVolume)}
     @AppStorage(CallRingtoneChoice.preferenceKey) private var raw = CallRingtoneChoice.preferred.rawValue
     @State private var preferredName: String?
     @State private var customName: String?
@@ -217,6 +237,14 @@ struct CallRingtoneSettingsView: View {
 
     var body: some View {
         Section("语音通话铃声") {
+            HStack {
+                Label("铃声音量",systemImage:volume==0 ? "bell.slash":"bell")
+                Slider(value:$ringVolume,in:0...1,step:0.01)
+                    .accessibilityLabel("铃声音量")
+                    .onChange(of:volume){_,value in preview.updatePreviewVolume(value)}
+                Text("\(Int((ringVolume*100).rounded()))%").font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary).frame(width:48,alignment:.trailing)
+            }
             Picker("拨打等待铃声", selection: Binding(get: { raw }, set: { value in
                 preview.stop()
                 raw = value
