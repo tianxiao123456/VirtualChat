@@ -69,14 +69,12 @@ struct StudioActionStyle: ViewModifier {
 struct StudioFloatingSurface: ViewModifier {
     @Environment(\.studioTone) private var tone
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 26.0, *), !opaque {
-            content.background(tone.isCustom ? tone.accent(scheme).opacity(0.07):Color.clear,in:RoundedRectangle(cornerRadius:22)).glassEffect(.regular, in: .rect(cornerRadius: 22))
-        } else {
-            content.background(tone.surface(scheme,.composer), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.primary.opacity(0.12)))
-        }
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        content
+            .background(shape.fill(tone.surface(scheme, .composer))
+                .shadow(color: .black.opacity(scheme == .dark ? 0.16 : 0.06), radius: 7, y: 2))
+            .overlay(shape.strokeBorder(.primary.opacity(0.13)))
     }
 }
 struct StudioContentPanel: ViewModifier {

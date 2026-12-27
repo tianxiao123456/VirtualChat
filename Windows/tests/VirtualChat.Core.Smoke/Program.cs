@@ -3,6 +3,23 @@ using System.Text.Json;
 using VirtualChat.Core;
 
 var passes=0;
+Check(ComposerDraft.Matches(" api  KEY ", "API Key 密钥") && !ComposerDraft.Matches("模型", "外观"),"settings search");
+var draft = new ComposerDraft();
+Check(!draft.CanSubmit, "empty draft disabled");
+var fixturePath = Path.GetTempFileName();
+try
+{
+    File.WriteAllText(fixturePath, "hello");
+    draft.AddTextFile(fixturePath);
+    File.WriteAllBytes(fixturePath, new byte[262145]);
+    Reject(() => draft.AddTextFile(fixturePath), "oversized file rejected");
+    var saved = draft.Message();
+    Check(draft.CanSubmit && draft.Files.Count == 1 && draft.Preview(SavedConversation.Empty(), true).Contains("附件 1 个"), "attachment preview and rollback");
+    draft.Remove(draft.Files.Single().Id);
+    Check(!draft.CanSubmit && saved.Attachments.Single().Text == "hello", "submitted attachments isolated");
+}
+finally { File.Delete(fixturePath); }
+
 void Check(bool ok,string name){if(!ok)throw new Exception("FAIL "+name);passes++;Console.WriteLine("PASS "+name);}
 void Reject(Action action,string name){try{action();}catch(Exception e)when(e is ArgumentException or InvalidDataException or InvalidOperationException or IOException){passes++;Console.WriteLine("PASS "+name);return;}throw new Exception("FAIL "+name);}
 Check(ApiPolicy.Endpoint("https://api.openai.com/v1/").AbsoluteUri=="https://api.openai.com/v1/chat/completions","endpoint normalize");

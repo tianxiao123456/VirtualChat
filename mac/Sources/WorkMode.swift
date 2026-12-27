@@ -491,7 +491,7 @@ struct WorkModeView: View {
     @Binding var profileSelection:String
     let originalPersona:String
     let audioBusy:Bool
-    let onSettings:()->Void
+    let onSettings: (SettingsPage) -> Void
     @State private var editingPrefs=false
     @State private var preferenceDraft=""
     @State private var deleting=false
@@ -537,35 +537,38 @@ struct WorkModeView: View {
                 if let proposal=model.approval { approvalCard(proposal) }
             }.id(model.sessionID)
             VStack(spacing:8) {
-                workspaceBar.padding(.horizontal,8)
-                if let ref=model.replyDraft {MessageReplyComposer(reference:ref,onCancel:{model.setReply(nil)}).padding(.horizontal,8)}
-                HStack(alignment:.bottom,spacing:12) {
-                    TextField("描述想完成的工作…",text:$model.draft,axis:.vertical).lineLimit(1...5).textFieldStyle(.plain).focused($composerFocused)
-                        .padding(.vertical,9).disabled(model.running || !model.ready).accessibilityLabel("工作任务")
-                    VoiceInputButton(disabled:model.running || audioBusy || !model.ready,onText:{ [id=model.sessionID] value in
-                        guard model.sessionID==id,!model.running else {return}
-                        model.draft += (model.draft.isEmpty ? "" : " ")+value
-                    }).id(model.sessionID)
-                    Button {
+                if let ref = model.replyDraft {
+                    MessageReplyComposer(reference: ref, onCancel: { model.setReply(nil) }).padding(.horizontal, 8)
+                }
+                MessageComposer(
+                    placeholder: "描述想完成的工作…", inputLabel: "工作任务", sendLabel: "发送工作任务",
+                    draft: $model.draft, attachments: $model.draftAttachments, focused: $composerFocused,
+                    destination: (try? ChatAPI.endpoint(settings.baseURL).host) ?? "当前 API",
+                    disabled: model.running || !model.ready, audioBusy: audioBusy,
+                    snapshot: model.contextPreview,
+                    modelSelector: ModelControlView(base: defaultBase, defaultModel: defaultModel, modelOverride: $modelChoice,
+                                                    effort: $reasoning, profiles: apiProfiles, profileSelection: $profileSelection),
+                    shortcuts: shortcuts,
+                    onText: { [id = model.sessionID] value in
+                        guard model.sessionID == id, !model.running else { return }
+                        model.draft += (model.draft.isEmpty ? "" : " ") + value
+                        composerFocused = true
+                    }, onSend: {
                         do{
                             let cfg=try apiProfiles.resolve(selection:profileSelection,fallback:.init(baseURL:defaultBase,model:defaultModel),modelOverride:modelChoice,effort:reasoning)
                             let key=try apiProfiles.key(for:profileSelection,expectedBase:cfg.baseURL)
                             model.start(settings:cfg,originalPersona:originalPersona,testKey:key)
                         }catch{model.reportConfigurationIssue(error)}
-                    } label:{
-                        Image(systemName:"arrow.up").font(.system(size:16,weight:.semibold)).frame(width:24,height:24)
-                    }.modifier(StudioActionStyle(prominent:true)).buttonBorderShape(.circle)
-                        .keyboardShortcut(shortcuts.keyboard(.send)).disabled(model.running || (model.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && model.draftAttachments.isEmpty) || !model.ready)
-                        .accessibilityLabel("发送工作任务").studioTip(shortcuts.hint("发送工作任务",.send))
-                }.padding(.horizontal,15).padding(.vertical,10).modifier(StudioFloatingSurface()).attachmentDropTarget(attachments:$model.draftAttachments,disabled:model.running).id(model.sessionID)
-                HStack(spacing:6) {
-                    AttachmentControls(attachments:$model.draftAttachments,disabled:model.running,destination:(try? ChatAPI.endpoint(settings.baseURL).host) ?? "当前 API").id(model.sessionID)
-                    ModelControlView(base:defaultBase,defaultModel:defaultModel,modelOverride:$modelChoice,effort:$reasoning,profiles:apiProfiles,profileSelection:$profileSelection).disabled(model.running)
-                    permissionControl
-                    ContextPreviewButton(snapshot:model.contextPreview)
-                    Spacer(minLength:0)
-                    if !model.running && quietStatus {Image(systemName:"checkmark.circle").foregroundStyle(accent).studioTip(model.status).accessibilityLabel(model.status)}
-                }.padding(.horizontal,8)
+                    },
+                    onMemory: { onSettings(.memory) }
+                ).id(model.sessionID)
+                HStack(spacing: 8) {
+                    workspaceBar
+                    permissionControl.fixedSize()
+                    if !model.running && quietStatus {
+                        Image(systemName: "checkmark.circle").foregroundStyle(accent).studioTip(model.status).accessibilityLabel(model.status)
+                    }
+                }.padding(.horizontal, 8)
                 if model.running { activityLine }
                 if model.running || (!model.status.isEmpty && !quietStatus) {
                     HStack {
@@ -575,7 +578,7 @@ struct WorkModeView: View {
                         if model.running {Button("停止") {model.cancel()}.buttonStyle(.bordered).buttonBorderShape(.capsule).keyboardShortcut(shortcuts.keyboard(.stop)).studioTip(shortcuts.hint("停止当前任务",.stop))}
                     }.padding(.horizontal,8)
                 }
-            }.frame(maxWidth:850).padding(.horizontal,24).padding(.bottom,16)
+            }.frame(maxWidth:800).padding(.horizontal,24).padding(.bottom,16)
         }
     }
     private func workBubble(_ msg:ChatMessage)->some View {
@@ -708,7 +711,7 @@ struct WorkModeView: View {
             Button {preferenceDraft=model.preferenceText;editingPrefs=true} label:{Image(systemName:"slider.horizontal.3")}
                 .disabled(model.running).accessibilityLabel("工作偏好").help("编辑工作偏好")
             Button {showPrivacy=true} label:{Image(systemName:"info.circle")}.accessibilityLabel("工作权限与数据").help("查看工作数据与权限")
-            Button {onSettings()} label:{Image(systemName:"gearshape")}.disabled(model.running).keyboardShortcut(shortcuts.keyboard(.settings)).accessibilityLabel("设置").help(shortcuts.hint("打开设置",.settings))
+            Button {onSettings(.workspace)} label:{Image(systemName:"gearshape")}.disabled(model.running).keyboardShortcut(shortcuts.keyboard(.settings)).accessibilityLabel("设置").help(shortcuts.hint("打开设置",.settings))
             Button {deleting=true} label:{Image(systemName:"trash")}.disabled(model.running || !model.ready).accessibilityLabel("删除当前工作对话").help("删除当前工作对话")
             Button {showWorkActions.toggle()} label:{Image(systemName:"ellipsis")}
                 .keyboardShortcut(shortcuts.keyboard(.workActions)).accessibilityLabel("更多工作功能").help(shortcuts.hint("Chrome、草稿和辅助功能权限",.workActions))
@@ -748,7 +751,7 @@ struct WorkModeView: View {
                     .disabled(model.workspace==nil || model.usingDefaultWorkspace)
             } label:{
                 HStack(spacing:5){Image(systemName:model.usingDefaultWorkspace ? "folder.badge.gearshape" : "folder");if let root=model.workspace {Group {if model.usingDefaultWorkspace {Text("默认工作区")}else{Text(verbatim:root.lastPathComponent)}}.lineLimit(1).truncationMode(.middle).frame(maxWidth:120)}else{Text("选择项目")}}
-            }.menuStyle(.borderlessButton).buttonBorderShape(.capsule)
+            }.menuStyle(.borderlessButton).buttonBorderShape(.capsule).frame(maxWidth: 160)
                 .accessibilityLabel(model.usingDefaultWorkspace ? "默认工作区" : (model.workspace?.lastPathComponent ?? "选择项目"))
                 .disabled(model.running).studioTip(model.workspace?.path ?? "选择允许读取和编辑的项目目录")
             if model.workspace != nil {

@@ -497,8 +497,7 @@ private struct StudioView: View {
     @StateObject private var savedAPIProfiles=SavedAPIProfiles()
     @AppStorage(AppLanguage.preferenceKey) private var interfaceLanguage=AppLanguage.simplifiedChinese.rawValue
     @Binding var tab: StudioTab?
-    private struct SettingsRoute: Identifiable { let id: Int }
-    @State private var settingsRoute: SettingsRoute?
+    @State private var settingsRoute: SettingsPage?
     @State private var query = ""
     @State private var workQuery = ""
     @State private var renameTarget: UUID?
@@ -557,7 +556,7 @@ private struct StudioView: View {
     init(call:VoiceCallModel,tab:Binding<StudioTab?>,callBall:CallFloatingBallController){
         _call=ObservedObject(wrappedValue:call);_tab=tab;_callBall=ObservedObject(wrappedValue:callBall)
     }
-    private func showSettings(_ section: Int = 0) { settingsRoute=SettingsRoute(id:section) }
+    private func showSettings(_ section: SettingsPage = .connection) { settingsRoute = section }
     private var effectivePrompt: String { custom && !clean(prompt).isEmpty ? clean(prompt) : Persona.text }
     private var companionPrompt:String {effectivePrompt+(PersonalProfile.from(personalProfileData).promptFragment ?? "")}
     private var callPrompt:String{custom && !clean(prompt).isEmpty ? clean(prompt):Persona.callText}
@@ -763,7 +762,7 @@ private struct StudioView: View {
                 }
                 else if current == .speech { speech }
                 else if current == .extensions {WorkExtensionsView(plugins:work.plugins,skills:work.skills,locked:work.running)}
-                else if current == .work { WorkModeView(model:work,computer:work.computer,settings:workSettings,defaultBase:base,defaultModel:apiModel,modelChoice:$workModelOverride,reasoning:$workEffort,apiProfiles:savedAPIProfiles,profileSelection:$workProfileSelection,originalPersona:effectivePrompt,audioBusy:locked || model.playing,onSettings:{showSettings()}) }
+                else if current == .work { WorkModeView(model:work,computer:work.computer,settings:workSettings,defaultBase:base,defaultModel:apiModel,modelChoice:$workModelOverride,reasoning:$workEffort,apiProfiles:savedAPIProfiles,profileSelection:$workProfileSelection,originalPersona:effectivePrompt,audioBusy:locked || model.playing,onSettings:showSettings) }
                 else {
                     VStack(spacing:0) {
                         VoiceLibraryView(busy:locked,onPlay:{model.play($0)},onExport:{model.exportWAV($0)})
@@ -854,7 +853,7 @@ private struct StudioView: View {
         }
         .sheet(item: $settingsRoute) { route in
             SettingsCard(base: base, modelID: apiModel, custom: custom, prompt: prompt, version: voice, voiceProfile: voiceProfile,
-                         background: background, appearance:appearance, timeZone:timeZone, tone:StudioTonePreference.load(toneData),onTonePreview:{value in withAnimation(reduceMotion ? nil:.timingCurve(0.22,0.82,0.24,1,duration:0.18)){previewTone=value}},onToneSave:{if let data=try? JSONEncoder().encode($0){toneData=data};previewTone=nil}, outputVolume:Double(model.outputVolume),callOutputVolume:Double(model.callOutputVolume),initialSection:route.id,userMemory:model.userMemory,conversations:model.conversations,apiProfiles:savedAPIProfiles,work:work,interfaceLanguage:$interfaceLanguage,personalProfileData:$personalProfileData,voiceSearchConnection:{
+                         background: background, appearance:appearance, timeZone:timeZone, tone:StudioTonePreference.load(toneData),onTonePreview:{value in withAnimation(reduceMotion ? nil:.timingCurve(0.22,0.82,0.24,1,duration:0.18)){previewTone=value}},onToneSave:{if let data=try? JSONEncoder().encode($0){toneData=data};previewTone=nil}, outputVolume:Double(model.outputVolume),callOutputVolume:Double(model.callOutputVolume),initialSection:route,userMemory:model.userMemory,conversations:model.conversations,apiProfiles:savedAPIProfiles,work:work,interfaceLanguage:$interfaceLanguage,personalProfileData:$personalProfileData,voiceSearchConnection:{
                             let cfg=try savedAPIProfiles.resolve(selection:chatProfileSelection,fallback:defaultAPISettings,modelOverride:chatModelOverride,effort:chatEffort)
                             return (cfg,try savedAPIProfiles.key(for:chatProfileSelection,expectedBase:cfg.baseURL))
                          },onDefaultCredentialChanged:{
@@ -969,44 +968,36 @@ private struct StudioView: View {
                 }.id(model.conversationID)
             }
             VStack(spacing: 10) {
-                if !model.waitingForReply {HStack(spacing:10) { transportStatus
-                    if !model.busy.isEmpty && !model.playing {MessageRailButton(icon:"stop.fill",label:"停止",shortcut:shortcuts.keyboard(.stop)){model.cancel()}}
-                    Spacer(minLength:0) }.padding(.horizontal,8)}
-                if let ref=model.replyDraft,!model.waitingForReply {
-                    MessageReplyComposer(reference:ref,onCancel:{model.setReply(nil)}).padding(.horizontal,8)
+                if let ref = model.replyDraft, !model.waitingForReply {
+                    MessageReplyComposer(reference: ref, onCancel: { model.setReply(nil) }).padding(.horizontal, 8)
                 }
-                HStack(alignment: .bottom, spacing: 12) {
-                    TextField("给伙伴发消息…", text: $model.chatDraft, axis: .vertical)
-                        .lineLimit(1...5).textFieldStyle(.plain).font(.body)
-                        .focused($composerFocused).disabled(locked)
-                        .padding(.vertical, 9)
-                        .accessibilityLabel("输入消息")
-                    VoiceInputButton(disabled:locked || model.playing,onText:{ [id=model.conversationID] value in
-                        guard model.conversationID==id,!locked else {return}
-                        model.chatDraft += (model.chatDraft.isEmpty ? "" : " ")+value
-                        composerFocused=true
-                    }).id(model.conversationID)
-                    Button {
-                        sendSelectedChat()
-                    } label: {
-                        Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 24, height: 24)
-                    }.modifier(StudioActionStyle(prominent: true)).buttonBorderShape(.circle)
-                        .keyboardShortcut(shortcuts.keyboard(.send))
-                        .disabled(locked || (clean(model.chatDraft).isEmpty && model.chatAttachments.isEmpty)).accessibilityLabel("发送").studioTip(shortcuts.hint("发送消息",.send))
-                }.padding(.horizontal, 15).padding(.vertical, 10).modifier(StudioFloatingSurface()).attachmentDropTarget(attachments:$model.chatAttachments,disabled:locked).id(model.conversationID)
-                HStack {
-                    AttachmentControls(attachments:$model.chatAttachments,disabled:locked,destination:(try? ChatAPI.endpoint(chatSettings.baseURL).host) ?? "当前 API")
-                        .id(model.conversationID)
-                    ModelControlView(base:base,defaultModel:apiModel,modelOverride:$chatModelOverride,effort:$chatEffort,profiles:savedAPIProfiles,profileSelection:$chatProfileSelection).disabled(locked)
-                    ContextPreviewButton(snapshot:model.contextPreview(settings:chatSettings,persona:companionPrompt))
-                    Button{showSettings(4)}label:{Image(systemName:"brain.head.profile").foregroundStyle(.secondary)}
-                        .buttonStyle(.plain).accessibilityLabel("管理记忆")
-                        .studioTip("长期记忆管理；每 7 轮自动压缩本会话")
-                    Spacer(minLength:0)
+                MessageComposer(
+                    placeholder: "给伙伴发消息…", inputLabel: "输入消息", sendLabel: "发送消息",
+                    draft: $model.chatDraft, attachments: $model.chatAttachments, focused: $composerFocused,
+                    destination: (try? ChatAPI.endpoint(chatSettings.baseURL).host) ?? "当前 API",
+                    disabled: locked, audioBusy: model.playing,
+                    snapshot: model.contextPreview(settings: chatSettings, persona: companionPrompt),
+                    modelSelector: ModelControlView(base: base, defaultModel: apiModel, modelOverride: $chatModelOverride,
+                                                    effort: $chatEffort, profiles: savedAPIProfiles, profileSelection: $chatProfileSelection),
+                    shortcuts: shortcuts,
+                    onText: { [id = model.conversationID] value in
+                        guard model.conversationID == id, !locked else { return }
+                        model.chatDraft += (model.chatDraft.isEmpty ? "" : " ") + value
+                        composerFocused = true
+                    }, onSend: { sendSelectedChat() },
+                    onMemory: { showSettings(.memory) }
+                ).id(model.conversationID)
+                HStack(spacing: 10) {
+                    if !model.waitingForReply {
+                        transportStatus
+                        if !model.busy.isEmpty && !model.playing {
+                            MessageRailButton(icon:"stop.fill",label:"停止",shortcut:shortcuts.keyboard(.stop)){model.cancel()}
+                        }
+                    }
+                    Spacer(minLength: 0)
                     chatReadToggle
-                }.padding(.horizontal,8)
-            }.frame(maxWidth: 790).padding(.horizontal, 26).padding(.bottom, 16).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 8)
+            }.frame(maxWidth: 800).padding(.horizontal, 24).padding(.bottom, 16).frame(maxWidth: .infinity)
         }
     }
     @ViewBuilder private var chatToolbarActions:some View {
@@ -1064,7 +1055,7 @@ private struct StudioView: View {
             }
             Divider()
             Toggle("夜间自动静音",isOn:$quietWhenNight).toggleStyle(.switch).controlSize(.small).padding(6)
-            toolbarPanelRow("背景与时区设置…",icon:"paintbrush"){chatAppearanceOpen=false;DispatchQueue.main.async{showSettings(3)}}
+            toolbarPanelRow("背景与时区设置…",icon:"paintbrush"){chatAppearanceOpen=false;DispatchQueue.main.async{showSettings(.appearance)}}
         }.padding(9).frame(width:230)
     }
     private var chatReadToggle:some View {
@@ -1152,10 +1143,10 @@ private struct StudioView: View {
                         Picker("声线版本", selection: $voice) {
                             Text("第二版 · e4").tag("e4"); Text("新版 · e6").tag("e6"); Text(voiceProfile.name.isEmpty ? "自定义声库" : voiceProfile.name).tag("custom")
                         }.frame(maxWidth: 250).disabled(locked).studioTip("选择本地声线；无需 API")
-                        } else {Button(StudioTTSRoute(.speech,ttsPreferences).name){showSettings(2)}.buttonStyle(.plain).studioTip("更改文字转语音提供方")}
+                        } else {Button(StudioTTSRoute(.speech,ttsPreferences).name){showSettings(.synthesis)}.buttonStyle(.plain).studioTip("更改文字转语音提供方")}
                         Spacer()
                         if installed && !canSpeak(.speech) {
-                            Button { showSettings(2) } label: { Label("配置自定义声库", systemImage:"gearshape") }.modifier(StudioActionStyle(prominent:true)).studioTip("选择自定义模型与参考音频")
+                            Button { showSettings(.voice) } label: { Label("配置自定义声库", systemImage:"gearshape") }.modifier(StudioActionStyle(prominent:true)).studioTip("选择自定义模型与参考音频")
                         } else if canSpeak(.speech) {
                             Button { model.speak(model.speechDraft, version: voice, profile: voiceProfile, playAfter:speakAfterGenerate && !quietNow) } label: {
                                 Label(speakAfterGenerate && !quietNow ? "生成并播放" : "生成语音", systemImage: "waveform")
@@ -1274,7 +1265,10 @@ private struct SettingsCard: View {
     @State private var key: String
     @State private var err = ""
     @State private var reset = false
-    @State private var section = 0
+    @State private var section: SettingsPage
+    @State private var searchQuery = ""
+    @FocusState private var searching: Bool
+    @Environment(\.locale) private var locale
     @State private var personalProfile:PersonalProfile
     @Binding private var personalProfileData:Data
     private let originalBase: String
@@ -1287,7 +1281,7 @@ private struct SettingsCard: View {
     let onDefaultCredentialChanged:()->Void
     let onSave: (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double,Double)->Void
     init(base: String, modelID: String, custom: Bool, prompt: String, version: String, voiceProfile: CustomVoiceProfile,
-         background: BackgroundPref, appearance: String, timeZone: String,tone:StudioTonePreference,onTonePreview:@escaping(StudioTonePreference?)->Void,onToneSave:@escaping(StudioTonePreference)->Void, outputVolume:Double,callOutputVolume:Double,initialSection: Int,userMemory:LongMemoryController,conversations:[SavedConversation],apiProfiles:SavedAPIProfiles,work:WorkModeModel,interfaceLanguage:Binding<String>,personalProfileData:Binding<Data>,voiceSearchConnection:@escaping ()throws->(APISettings,String),onDefaultCredentialChanged:@escaping()->Void,
+         background: BackgroundPref, appearance: String, timeZone: String,tone:StudioTonePreference,onTonePreview:@escaping(StudioTonePreference?)->Void,onToneSave:@escaping(StudioTonePreference)->Void, outputVolume:Double,callOutputVolume:Double,initialSection: SettingsPage,userMemory:LongMemoryController,conversations:[SavedConversation],apiProfiles:SavedAPIProfiles,work:WorkModeModel,interfaceLanguage:Binding<String>,personalProfileData:Binding<Data>,voiceSearchConnection:@escaping ()throws->(APISettings,String),onDefaultCredentialChanged:@escaping()->Void,
          onSave: @escaping (String,String,Bool,String,String,CustomVoiceProfile,BackgroundPref,String,String,Double,Double)->Void) {
         self.voiceSearchConnection=voiceSearchConnection
         self._toneDraft=State(initialValue:tone); self.onTonePreview=onTonePreview; self.onToneSave=onToneSave
@@ -1303,190 +1297,36 @@ private struct SettingsCard: View {
         self._originalKey = State(initialValue:k); self.originalBase = base; self.originalVersion = version; self.originalVoiceProfile = voiceProfile;self.onDefaultCredentialChanged=onDefaultCredentialChanged; self.onSave = onSave
     }
     var body: some View {
+        let results = SettingsPage.results(for: searchQuery, locale: locale)
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                VirtualChatMark(size: 40, style:markStyle,customPreview:customMark.image)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("VirtualChat 设置").font(.title2.weight(.semibold))
-                    Text("连接、角色、声音、外观、记忆、通用与通知").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-            }.padding(.horizontal, 24).padding(.vertical, 18)
-            Divider()
-            HStack(alignment:.top,spacing:0){
-                ScrollView {
-                VStack(alignment:.leading,spacing:5){
-                    ForEach(Array([(0,"连接","link"),(1,"人设","person.crop.circle"),(2,"声音","waveform"),(3,"外观","paintbrush"),(11,"界面色调","paintpalette"),(4,"记忆","brain.head.profile"),(7,"个人资料","person.text.rectangle"),(5,"通用","switch.2"),(8,"快捷键","keyboard"),(9,"Git","arrow.triangle.branch"),(10,"代码审查","checkmark.shield"),(6,"通知","bell")]),id:\.0){item in
-                        Button {section=item.0} label:{
-                            HStack(spacing:9){
-                                Image(systemName:item.2).font(.system(size:15,weight:.medium)).frame(width:20)
-                                Text(LocalizedStringKey(item.1)).font(.callout.weight(section==item.0 ? .semibold:.regular))
-                                Spacer(minLength:0)
-                            }.padding(.horizontal,11).padding(.leading,item.0==7 ? 9:0).padding(.vertical,9)
-                                .frame(maxWidth:.infinity,alignment:.leading)
-                                .foregroundStyle(section==item.0 ? (toneDraft.isCustom ? toneDraft.accent(toneScheme):Color(nsColor:.controlAccentColor)):Color.primary)
-                                .background(section==item.0 ? (toneDraft.isCustom ? toneDraft.accent(toneScheme):Color(nsColor:.controlAccentColor)).opacity(0.13):Color.clear,in:RoundedRectangle(cornerRadius:10))
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel(Text(LocalizedStringKey(item.1)))
-                            .accessibilityAddTraits(section==item.0 ? .isSelected:[])
-                    }
-                    Spacer(minLength:0)
-                }.padding(11)
-                }.frame(width:155).frame(maxHeight:.infinity,alignment:.topLeading)
-                    .background(toneDraft.isCustom ? toneDraft.surface(toneScheme,.sidebar):Color(nsColor:.windowBackgroundColor).opacity(0.7))
+            HStack(spacing: 0) {
+                SettingsSidebar(selection: $section, query: $searchQuery, results: results, searching: $searching)
+                    .background(toneDraft.isCustom ? toneDraft.surface(toneScheme,.sidebar) : Color(nsColor:.windowBackgroundColor))
                 Divider()
-                Form {
-                if section == 0 {
-                    Section("AI 服务") {
-                        TextField("Base URL", text: Binding(get:{base},set:{new in if APIExtras.credentialDestinationChanged(from:base,to:new) { key=""; modelID="" }; base=new}), prompt: Text("https://api.openai.com/v1"))
-                        TextField("模型 ID", text: $modelID, prompt: Text("服务商的模型名称"))
-                        SecureField("API Key", text: $key, prompt: Text("仅保存在本机"))
-                        if !APIExtras.credentialDestinationChanged(from:originalBase,to:base) && KeyStore.canMigrateLegacy(baseURL:originalBase) && key.isEmpty {
-                            Button("迁移旧版 API Key…") {migrationConfirm=true}
-                                .help("仅主动迁移时才读取一次旧钥匙串；不修改旧凭据")
-                        }
-                        if !migrationStatus.isEmpty {Text(migrationStatus).font(.caption).foregroundStyle(.secondary)}
-                    }
-                    Section("连接工具") {
-                        APIConnectionPanel(base:$base, modelID:$modelID, key:$key){ids in
-                            callCatalog = .init(base:base,models:ids)
-                        }
-                    }
-                    SavedAPIProfilesSettings(store:apiProfiles)
-                    Section {
-                        Label("API Key 只保存在本机受文件权限保护的目录，不再自动访问钥匙串。同一账号运行的其他程序仍可能读取。切换地址时请确认该地址的密钥。", systemImage: "info.circle")
-                            .foregroundStyle(.secondary).font(.callout)
-                        Label("发送时，当前人设、会话上下文和已授权的长期记忆交给所选 API。聊天记录保存在本机，语音仅在本机生成。", systemImage: "lock")
-                            .foregroundStyle(.secondary).font(.callout)
-                    }
-                } else if section == 1 {
-                    Section("陪聊角色") {
-                        Picker("人设", selection: $custom) { Text("默认").tag(false); Text("自定义").tag(true) }.pickerStyle(.segmented)
-                        if custom {
-                            TextEditor(text: $prompt).font(.body).frame(minHeight: 150)
-                                .accessibilityLabel("自定义人设")
-                            Button("用默认人设覆盖草稿…") { reset = true }
-                        } else {
-                            Text(Persona.text).font(.callout).lineSpacing(3).textSelection(.enabled).foregroundStyle(.secondary)
-
-                        }
-                    }
-                } else if section == 2 {
-                    GoogleTTSSettingsView(editor:googleTTS)
-                    Section("语音") {
-                        HStack(spacing:10) {
-                            Label("输出音量",systemImage:outputVolume==0 ? "speaker.slash":"speaker.wave.2")
-                            Slider(value:$outputVolume,in:0...1,step:0.01).accessibilityLabel("App 输出音量").help("仅调整本 App 的朗读和试听，不改变系统音量。")
-                            Text("\(Int((outputVolume*100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:42,alignment:.trailing)
-                        }
-                        HStack(spacing:10) {
-                            Label("通话音量",systemImage:callOutputVolume==0 ? "speaker.slash":"speaker.wave.3")
-                            Slider(value:$callOutputVolume,in:0...1.8,step:0.01).accessibilityLabel("通话音量").help("仅调整语音通话，超过100%时启用限幅保护，提示音最高100%。")
-                            Text("\(Int((callOutputVolume*100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:48,alignment:.trailing)
-                        }
-                        Picker("默认声线版本", selection: $version) {
-                            Text("第二版 · e4").tag("e4"); Text("新版 · e6").tag("e6"); Text("自定义声库").tag("custom")
-                        }
-                        Label("声库在设备端推理。未安装时可先使用文字陪聊。离线包约 2.54 GB，建议预留 8 GB 空间。", systemImage: "externaldrive").font(.callout).foregroundStyle(.secondary)
-                    }
-                    if version == "custom" { CustomVoiceSettings(profile:$voiceProfile);VoiceDiscoverySettingsView(profile:$voiceProfile,connection:voiceSearchConnection) }
-                    Section("语音识别"){
-                        Picker("识别引擎",selection:$asrEngine){
-                            Text("本地轻量模型（推荐）").tag("local")
-                            Text("Apple 设备端识别").tag("apple")
-                        }
-                        if asrEngine != "apple" {
-                            Picker("本地识别语言",selection:$asrLanguage){
-                                Text("中文（低占用）").tag("zh")
-                                Text("中英混合").tag("bilingual").disabled(!LocalASRSession.isBilingualAvailable)
-                            }
-                            if asrLanguage == "bilingual" && !LocalASRSession.isBilingualAvailable {
-                                Label("中英模型未就绪",systemImage:"info.circle").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Picker("Apple 识别 / 回退语言",selection:$appleASRLocale){
-                            Text("简体中文").tag("zh-CN")
-                            Text("繁體中文").tag("zh-TW")
-                            Text("English").tag("en-US")
-                            Text("日本語").tag("ja-JP")
-                            Text("한국어").tag("ko-KR")
-                            Text("Français").tag("fr-FR")
-                            Text("Deutsch").tag("de-DE")
-                        }
-                        if asrEngine != "apple" {
-                            let available = LocalASRSession.isAvailable
-                            let bilingual = asrLanguage == "bilingual" && LocalASRSession.isBilingualAvailable
-                            Label(LocalizedStringKey(available ? (bilingual ? "本地中英流式模型已就绪":"本地中文流式模型已就绪"):"本地模型未就绪，将使用 Apple 设备端识别"),systemImage:available ? "checkmark.circle":"info.circle").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text("中文和中英模式支持阿拉伯数字格式化。音频不上传。").font(.caption).foregroundStyle(.secondary)
-                        Toggle("语音降噪增强",isOn:$asrEnhancement).toggleStyle(.switch).disabled(asrEngine == "apple")
-                            .help("降噪用于语音活动检测，保留原始音频用于识别。")
-                        Toggle("疑难句二次复核",isOn:$asrRefinement).toggleStyle(.switch).disabled(asrEngine == "apple" || !ASRRefinementPreference.isAvailable)
-                            .help("仅在疑似识别不稳定时按需运行本地复核模型，可能增加此句延迟。")
-                        Toggle("低延迟双工打断",isOn:$duplexBarge)
-                            .toggleStyle(.switch).disabled(asrEngine == "apple")
-                        Text("通话时预热完整识别模型，边听边说；关闭可节省内存。").font(.caption).foregroundStyle(.secondary)
-                    }
-                    .onChange(of:asrEngine){_,_ in LocalASRPreferenceChange.signal()}
-                    .onChange(of:asrLanguage){_,_ in LocalASRPreferenceChange.signal()}
-                    .onChange(of:appleASRLocale){_,_ in LocalASRPreferenceChange.signal()}
-                    .onChange(of:duplexBarge){_,_ in LocalASRPreferenceChange.signal()}
-                    CallRingtoneSettingsView(ringVolume:$ringVolume)
-                    CallFloatingBallSettingsView()
-                    CallComputerUseSettingsView()
-                } else if section == 4 {
-                    UserMemorySettings(memory:userMemory,conversations:conversations)
-                } else if section == 7 {
-                    PersonalProfileSettings(profile:$personalProfile)
-                } else if section == 5 {
-                    Section("界面语言") {
-                        Picker("显示语言",selection:$interfaceLanguage){
-                            ForEach(AppLanguage.allCases,id:\.rawValue){language in
-                                Text(verbatim:language.displayName).tag(language.rawValue)
-                            }
-                        }
-                        Text("切换语言立即生效，仅改变应用界面，不改动对话或模型输出。").font(.caption).foregroundStyle(.secondary)
-                    }
-                    DefaultWorkspaceSettingsView(settings:work.defaultWorkspaceSettings,onChange:{work.refreshDefaultWorkspace()})
-                        .disabled(work.running)
-                    DefaultAgentPermissionSettingsView(model:work)
-                    DefaultFileOpenerSettingsView()
-                    IdleSleepPreventionSettingsView()
-                    ResourceUsageSettingsView()
-                    WorkPluginSettingsToggle(store:work.plugins,locked:work.running)
-                } else if section == 8 {
-                    StudioShortcutSettingsView()
-                } else if section == 11 {
-                    StudioToneSettingsView(preference:$toneDraft,background:background)
-                } else if section == 9 {
-                    GitSettingsView().disabled(work.running)
-                } else if section == 10 {
-                    CodeReviewSettingsView().disabled(work.running)
-                } else if section == 6 {
-                    StudioNotificationSettings()
+                if results.isEmpty {
+                    ContentUnavailableView("未找到设置", systemImage: "magnifyingglass")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    Section("日夜模式") {
-                        Picker("外观",selection:$appearance) {
-                            Text("跟随系统").tag("system"); Text("白天").tag("light"); Text("黑夜").tag("dark"); Text("定时自动").tag("scheduled")
-                        }
-                        if appearance == "scheduled" {
-                            Picker("时区",selection:$timeZone) {
-                                Text("设备当前时区").tag("system")
-                                ForEach(TimeZone.knownTimeZoneIdentifiers.sorted(),id:\.self) { id in Text(id).tag(id) }
-                            }
-                            Label("每天当地时间 07:30 切换白天，18:00 切换黑夜。",systemImage:"clock").font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    MarkSettingsView(selection:$markStyle,customMark:$customMark,base:base,modelID:modelID,apiKey:key)
-                    BackgroundSettingsView(background:$background)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 10) {
+                            VirtualChatMark(size: 30, style: markStyle, customPreview: customMark.image)
+                            Text(LocalizedStringKey(section.rawValue)).font(.title2.weight(.semibold))
+                                .accessibilityAddTraits(.isHeader)
+                        }.padding(.horizontal, 22).padding(.top, 16)
+                        Form { settingsContent }
+                            .formStyle(.grouped)
+                            .id(section)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                }.formStyle(.grouped).frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
+            .onChange(of: results) { _, matches in
+                if !matches.contains(section), let first = matches.first { section = first }
             }
             Divider()
             HStack {
                 Text(err).font(.caption).foregroundStyle(.red).lineLimit(3)
                 Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).help("关闭设置，不保存 · Esc")
-                Button("保存") { save() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).help("保存设置 · ↩")
+                Button("保存") { save() }.keyboardShortcut(searching ? nil : .defaultAction).buttonStyle(.borderedProminent).buttonBorderShape(.capsule).help("保存设置 · ↩")
             }.padding(18)
         }.background(toneDraft.surface(toneScheme,.settings))
         .environment(\.studioTone,toneDraft).tint(toneDraft.isCustom ? toneDraft.accent(toneScheme):Color(nsColor:.controlAccentColor)).accentColor(toneDraft.isCustom ? toneDraft.accent(toneScheme):nil)
@@ -1495,7 +1335,7 @@ private struct SettingsCard: View {
         .onChange(of:toneDraft){_,value in onTonePreview(value)}
         .onChange(of:background){old,value in if toneDraft.autoMatch && (old.selection != value.selection || old.customPath != value.customPath){toneDraft.match(value)}}
         .onDisappear{onTonePreview(nil)}
-        .buttonBorderShape(.capsule).frame(width: 780, height: 610)
+        .buttonBorderShape(.capsule).frame(width: 820, height: 610)
 .alert("覆盖自定义草稿？", isPresented: $reset) {
              Button("取消", role: .cancel) {}; Button("覆盖") { prompt = Persona.text }
          } message: { Text("保存设置后生效。") }
@@ -1504,6 +1344,160 @@ private struct SettingsCard: View {
             Button("迁移"){migrateDefaultKey()}
         } message:{Text("仅将旧版默认 Key 绑定到当前原地址（"+originalBase+"）。系统可能弹出一次钥匙串确认；原凭据不会删除，也不会发送网络请求。")}
     }
+    @ViewBuilder private var settingsContent: some View {
+        switch section {
+        case .connection:
+            Section("AI 服务") {
+                TextField("Base URL", text: Binding(get:{base},set:{new in if APIExtras.credentialDestinationChanged(from:base,to:new) { key=""; modelID="" }; base=new}), prompt: Text("https://api.openai.com/v1"))
+                TextField("模型 ID", text: $modelID, prompt: Text("服务商的模型名称"))
+                SecureField("API Key", text: $key, prompt: Text("仅保存在本机"))
+                if !APIExtras.credentialDestinationChanged(from:originalBase,to:base) && KeyStore.canMigrateLegacy(baseURL:originalBase) && key.isEmpty {
+                    Button("迁移旧版 API Key…") {migrationConfirm=true}
+                        .help("仅主动迁移时才读取一次旧钥匙串；不修改旧凭据")
+                }
+                if !migrationStatus.isEmpty {Text(migrationStatus).font(.caption).foregroundStyle(.secondary)}
+            }
+            Section("连接工具") {
+                APIConnectionPanel(base:$base, modelID:$modelID, key:$key){ids in
+                    callCatalog = .init(base:base,models:ids)
+                }
+            }
+            SavedAPIProfilesSettings(store:apiProfiles)
+            Section {
+                Label("API Key 只保存在本机受文件权限保护的目录，不再自动访问钥匙串。同一账号运行的其他程序仍可能读取。切换地址时请确认该地址的密钥。", systemImage: "info.circle")
+                    .foregroundStyle(.secondary).font(.callout)
+                Label("发送时，当前人设、会话上下文和已授权的长期记忆交给所选 API。聊天记录保存在本机，语音仅在本机生成。", systemImage: "lock")
+                    .foregroundStyle(.secondary).font(.callout)
+            }
+        case .persona:
+            Section("陪聊角色") {
+                Picker("人设", selection: $custom) { Text("默认").tag(false); Text("自定义").tag(true) }.pickerStyle(.segmented)
+                if custom {
+                    TextEditor(text: $prompt).font(.body).frame(minHeight: 150)
+                        .accessibilityLabel("自定义人设")
+                    Button("用默认人设覆盖草稿…") { reset = true }
+                } else {
+                    Text(Persona.text).font(.callout).lineSpacing(3).textSelection(.enabled).foregroundStyle(.secondary)
+
+                }
+            }
+        case .synthesis:
+            GoogleTTSSettingsView(editor:googleTTS)
+        case .voice:
+            Section("语音") {
+                HStack(spacing:10) {
+                    Label("输出音量",systemImage:outputVolume==0 ? "speaker.slash":"speaker.wave.2")
+                    Slider(value:$outputVolume,in:0...1,step:0.01).accessibilityLabel("App 输出音量").help("仅调整本 App 的朗读和试听，不改变系统音量。")
+                    Text("\(Int((outputVolume*100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:42,alignment:.trailing)
+                }
+                Picker("默认声线版本", selection: $version) {
+                    Text("第二版 · e4").tag("e4"); Text("新版 · e6").tag("e6"); Text("自定义声库").tag("custom")
+                }
+                Label("声库在设备端推理。未安装时可先使用文字陪聊。离线包约 2.54 GB，建议预留 8 GB 空间。", systemImage: "externaldrive").font(.callout).foregroundStyle(.secondary)
+            }
+            if version == "custom" { CustomVoiceSettings(profile:$voiceProfile);VoiceDiscoverySettingsView(profile:$voiceProfile,connection:voiceSearchConnection) }
+        case .recognition:
+            Section("语音识别"){
+                Picker("识别引擎",selection:$asrEngine){
+                    Text("本地轻量模型（推荐）").tag("local")
+                    Text("Apple 设备端识别").tag("apple")
+                }
+                if asrEngine != "apple" {
+                    Picker("本地识别语言",selection:$asrLanguage){
+                        Text("中文（低占用）").tag("zh")
+                        Text("中英混合").tag("bilingual").disabled(!LocalASRSession.isBilingualAvailable)
+                    }
+                    if asrLanguage == "bilingual" && !LocalASRSession.isBilingualAvailable {
+                        Label("中英模型未就绪",systemImage:"info.circle").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Picker("Apple 识别 / 回退语言",selection:$appleASRLocale){
+                    Text("简体中文").tag("zh-CN")
+                    Text("繁體中文").tag("zh-TW")
+                    Text("English").tag("en-US")
+                    Text("日本語").tag("ja-JP")
+                    Text("한국어").tag("ko-KR")
+                    Text("Français").tag("fr-FR")
+                    Text("Deutsch").tag("de-DE")
+                }
+                if asrEngine != "apple" {
+                    let available = LocalASRSession.isAvailable
+                    let bilingual = asrLanguage == "bilingual" && LocalASRSession.isBilingualAvailable
+                    Label(LocalizedStringKey(available ? (bilingual ? "本地中英流式模型已就绪":"本地中文流式模型已就绪"):"本地模型未就绪，将使用 Apple 设备端识别"),systemImage:available ? "checkmark.circle":"info.circle").font(.caption).foregroundStyle(.secondary)
+                }
+                Text("中文和中英模式支持阿拉伯数字格式化。音频不上传。").font(.caption).foregroundStyle(.secondary)
+                Toggle("语音降噪增强",isOn:$asrEnhancement).toggleStyle(.switch).disabled(asrEngine == "apple")
+                    .help("降噪用于语音活动检测，保留原始音频用于识别。")
+                Toggle("疑难句二次复核",isOn:$asrRefinement).toggleStyle(.switch).disabled(asrEngine == "apple" || !ASRRefinementPreference.isAvailable)
+                    .help("仅在疑似识别不稳定时按需运行本地复核模型，可能增加此句延迟。")
+                Toggle("低延迟双工打断",isOn:$duplexBarge)
+                    .toggleStyle(.switch).disabled(asrEngine == "apple")
+                Text("通话时预热完整识别模型，边听边说；关闭可节省内存。").font(.caption).foregroundStyle(.secondary)
+            }
+            .onChange(of:asrEngine){_,_ in LocalASRPreferenceChange.signal()}
+            .onChange(of:asrLanguage){_,_ in LocalASRPreferenceChange.signal()}
+            .onChange(of:appleASRLocale){_,_ in LocalASRPreferenceChange.signal()}
+            .onChange(of:duplexBarge){_,_ in LocalASRPreferenceChange.signal()}
+        case .call:
+            Section("语音通话") {
+                HStack(spacing:10) {
+                    Label("通话音量",systemImage:callOutputVolume==0 ? "speaker.slash":"speaker.wave.3")
+                    Slider(value:$callOutputVolume,in:0...1.8,step:0.01).accessibilityLabel("通话音量").help("仅调整语音通话，超过100%时启用限幅保护，提示音最高100%。")
+                    Text("\(Int((callOutputVolume*100).rounded()))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width:48,alignment:.trailing)
+                }
+            }
+            CallRingtoneSettingsView(ringVolume:$ringVolume)
+            CallFloatingBallSettingsView()
+            CallComputerUseSettingsView()
+        case .memory:
+            UserMemorySettings(memory:userMemory,conversations:conversations)
+        case .profile:
+            PersonalProfileSettings(profile:$personalProfile)
+        case .general:
+            Section("界面语言") {
+                Picker("显示语言",selection:$interfaceLanguage){
+                    ForEach(AppLanguage.allCases,id:\.rawValue){language in
+                        Text(verbatim:language.displayName).tag(language.rawValue)
+                    }
+                }
+                Text("切换语言立即生效，仅改变应用界面，不改动对话或模型输出。").font(.caption).foregroundStyle(.secondary)
+            }
+            IdleSleepPreventionSettingsView()
+            ResourceUsageSettingsView()
+        case .workspace:
+            DefaultWorkspaceSettingsView(settings:work.defaultWorkspaceSettings,onChange:{work.refreshDefaultWorkspace()})
+                .disabled(work.running)
+            DefaultAgentPermissionSettingsView(model:work)
+            DefaultFileOpenerSettingsView()
+            WorkPluginSettingsToggle(store:work.plugins,locked:work.running)
+        case .shortcuts:
+            StudioShortcutSettingsView()
+        case .tone:
+            StudioToneSettingsView(preference:$toneDraft,background:background)
+        case .git:
+            GitSettingsView().disabled(work.running)
+        case .review:
+            CodeReviewSettingsView().disabled(work.running)
+        case .notifications:
+            StudioNotificationSettings()
+        case .appearance:
+            Section("日夜模式") {
+                Picker("外观",selection:$appearance) {
+                    Text("跟随系统").tag("system"); Text("白天").tag("light"); Text("黑夜").tag("dark"); Text("定时自动").tag("scheduled")
+                }
+                if appearance == "scheduled" {
+                    Picker("时区",selection:$timeZone) {
+                        Text("设备当前时区").tag("system")
+                        ForEach(TimeZone.knownTimeZoneIdentifiers.sorted(),id:\.self) { id in Text(id).tag(id) }
+                    }
+                    Label("每天当地时间 07:30 切换白天，18:00 切换黑夜。",systemImage:"clock").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            MarkSettingsView(selection:$markStyle,customMark:$customMark,base:base,modelID:modelID,apiKey:key)
+            BackgroundSettingsView(background:$background)
+        }
+    }
+
     private func migrateDefaultKey(){
         do {
             let imported=try KeyStore.migrateLegacy(baseURL:originalBase)
@@ -1513,22 +1507,23 @@ private struct SettingsCard: View {
         }catch{migrationStatus="迁移未完成："+error.localizedDescription}
     }
     private func save() {
-        if custom && clean(prompt).isEmpty { err = "请输入自定义人设，或选择「默认」。"; return }
+        searchQuery = ""
+        if custom && clean(prompt).isEmpty { section = .persona; err = "请输入自定义人设，或选择「默认」。"; return }
         if version == "custom" && (version != originalVersion || voiceProfile != originalVoiceProfile) {
             do { try CustomVoice.validate(voiceProfile) }
-            catch { err = error.localizedDescription; section=2; return }
+            catch { err = error.localizedDescription; section = .voice; return }
         }
         let b = clean(base)
-        do { _ = try ChatAPI.endpoint(b) } catch { err = error.localizedDescription; return }
+        do { _ = try ChatAPI.endpoint(b) } catch { section = .connection; err = error.localizedDescription; return }
         do {
-            do {try googleTTS.commit()} catch {err=error.localizedDescription;section=2;return}
+            do {try googleTTS.commit()} catch {err=error.localizedDescription;section = .synthesis;return}
             let destinationChanged=APIExtras.credentialDestinationChanged(from:originalBase,to:b)
             let changedKey=destinationChanged ? !clean(key).isEmpty : clean(key) != originalKey
             let previousKey=try KeyStore.load(baseURL:b)
             if changedKey {try KeyStore.save(clean(key),baseURL:b)}
             do {try CustomMarkStore.commit(customMark)} catch {
                 if changedKey {try? KeyStore.save(previousKey,baseURL:b)}
-                err=error.localizedDescription;section=3;return
+                err=error.localizedDescription;section = .appearance;return
             }
             if changedKey {
                 DefaultModelEfforts.rotateCredentialScope(baseURL:b)
@@ -1554,6 +1549,6 @@ private struct SettingsCard: View {
             MarkPreference.save(markStyle)
             if let data=try? JSONEncoder().encode(personalProfile.normalized){personalProfileData=data}
             onToneSave(toneDraft);onSave(b,clean(modelID),custom,prompt,version,voiceProfile,background,appearance,timeZone,outputVolume,callOutputVolume); dismiss()
-        } catch { err = "保存密钥失败：" + error.localizedDescription }
+        } catch { section = .connection; err = "保存密钥失败：" + error.localizedDescription }
     }
 }

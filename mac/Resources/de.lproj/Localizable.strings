@@ -738,3 +738,9 @@
 "确认切换" = "Wechsel bestätigen";
 "此更改只影响语音通话，可能增加等待时间或费用。若模型不可用，将无法接通。" = "Diese Änderung betrifft nur Sprachanrufe. Wartezeit oder Kosten können steigen. Ist das Modell nicht verfügbar, ist kein Verbindungsaufbau möglich.";
 "连接或可用模型已变化，请重新选择。" = "Die Verbindung oder die verfügbaren Modelle haben sich geändert. Bitte erneut auswählen.";
+"应用设置" = "App-Einstellungen";
+"搜索设置" = "Einstellungen suchen";
+"清除搜索" = "Suche löschen";
+"未找到设置" = "Keine Einstellungen gefunden";
+"声音与声库" = "Stimme und Bibliothek";
+"语音识别" = "Spracherkennung";

@@ -29,7 +29,7 @@ scripts=[
 # Compiled against the actual source module instead of re-compiling it for every
 # single fixture. Individual tests that have their own types use original path.
 standalone = {
-'APIProfiles/main.swift':[], 'AppLanguage/Smoke.swift':[],
+'Composer/Smoke.swift':[], 'APIProfiles/main.swift':[], 'AppLanguage/Smoke.swift':[],
 'Appearance/ClockTests.swift':[], 'AttachmentControls/Smoke.swift':[],
 'CallLatency/Smoke.swift':[], 'CustomMark/Smoke.swift':[], 'DefaultWorkspace/Smoke.swift':[],
 'FirstRunGate/Smoke.swift':[], 'LocalDraftCache/main.swift':[],
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix='virtualchat-full-regression-') as d:
                 binary.parent.mkdir(parents=True)
                 (bundle/'Resources').mkdir()
                 (bundle/'Info.plist').write_text('<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.virtualchat.RegressionFixture</string><key>CFBundleExecutable</key><string>fixture</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>')
-                if rel=='AppLanguage/Smoke.swift':
+                if rel in ('AppLanguage/Smoke.swift','Composer/Smoke.swift'):
                     for lang in (root/'Resources').glob('*.lproj'):
                         shutil.copytree(lang,bundle/'Resources'/lang.name)
                 copied=case/fixture.name

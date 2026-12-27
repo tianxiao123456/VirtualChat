@@ -63,18 +63,21 @@ struct ModelControlView: View {
             clearCatalog();manual=selection.isEmpty ? modelOverride:"";search="";expanded=nil;effortIssue=""
             synchronizeCurrent();modelsOpen=true
         } label:{
-            HStack(spacing:6) {
-                Image(systemName:"cpu")
-                Text(verbatim:modelLabel).lineLimit(1).truncationMode(.middle).frame(maxWidth:130,alignment:.leading)
-                Text(verbatim:effortLabel).font(.caption2).foregroundStyle(.secondary)
-                Image(systemName:"chevron.down").font(.system(size:8,weight:.semibold))
+            HStack(spacing: 5) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        Text(verbatim: modelLabel)
+                        Text(verbatim: effortLabel).foregroundStyle(.secondary)
+                    }.fixedSize()
+                    Text(verbatim: modelLabel).lineLimit(1).truncationMode(.middle)
+                }.frame(maxWidth: 200, alignment: .trailing)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
             }
-            .padding(.horizontal,9).padding(.vertical,5)
-            .background(.quaternary,in:Capsule())
+            .padding(.horizontal, 4).frame(height: 30).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        .buttonStyle(.plain).font(.system(size: 13, weight: .medium))
         .accessibilityLabel(accessibleSelection)
-        .help("选择 API 连接、模型和推理强度")
+        .help(accessibleSelection)
         .popover(isPresented:$modelsOpen,arrowEdge:.bottom) { modelPopover }
         .onAppear{synchronizeCurrent(legacySeed:true)}
         .onChange(of:base) {_,_ in clearCatalog();modelsOpen=false;expanded=nil;synchronizeCurrent()}

@@ -117,8 +117,8 @@ struct ContextPreviewButton:View {
                     .opacity(fraction == 0 ? 0:1)
                     .animation(reduceMotion ? nil:.easeInOut(duration:0.24),value:fraction)
             }
-            .frame(width:16,height:16)
-            .frame(width:30,height:26)
+            .frame(width:14,height:14)
+            .frame(width:28,height:30)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -42,8 +42,6 @@ private struct AttachmentPreview: View {
 @MainActor struct AttachmentControls: View {
     @Binding var attachments: [ChatAttachment]
     let disabled: Bool
-    var destination: String = "所选模型服务"
-    @State private var preview: ChatAttachment?
     @State private var notice: AttachmentNotice?
     @State private var busy = false
     @State private var importJob: Task<Void,Never>?
@@ -57,42 +55,17 @@ private struct AttachmentPreview: View {
                 Divider()
                 Button("粘贴剪贴板文字", systemImage: "doc.on.clipboard") { paste() }
             } label: {
-                Image(systemName: "plus").font(.system(size: 14, weight: .medium))
-                    .frame(width: 27, height: 27)
-                    .background(.quaternary.opacity(hovering ? 0.95 : 0.5), in: Circle())
+                Image(systemName: "plus").font(.system(size: 17, weight: .regular))
+                    .frame(width: 30, height: 30)
+                    .background(.quaternary.opacity(hovering ? 0.95 : 0), in: Circle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .accessibilityLabel("添加文件等内容")
             .onHover { hovering = $0 }
             .disabled(disabled || busy)
+            .opacity(busy ? 0 : 1)
+            .overlay { if busy { ProgressView().controlSize(.small).accessibilityLabel("正在读取附件") } }
             .help(disabled ? "正在生成，暂时不能添加附件" : "添加文件、图片或剪贴板文字；不会自动发送")
-            if busy { ProgressView().controlSize(.small).accessibilityLabel("正在读取附件") }
-            if !attachments.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 5) {
-                        ForEach(attachments) { item in
-                            HStack(spacing: 5) {
-                                Button { preview = item } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: item.kind == .image ? "photo" : "doc.text")
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(verbatim: item.displayName).lineLimit(1).truncationMode(.middle)
-                                            Text(typeName(item) + " · " + attachmentSize(item)).font(.caption2).foregroundStyle(.secondary)
-                                        }
-                                    }.frame(maxWidth: 145, alignment: .leading)
-                                }.buttonStyle(.plain).help("预览将发送的内容：" + item.displayName)
-                                Button { attachments.removeAll { $0.id == item.id } } label: { Image(systemName: "xmark.circle.fill") }
-                                    .buttonStyle(.plain).foregroundStyle(.secondary).disabled(disabled || busy)
-                                    .accessibilityLabel("移除" + item.displayName)
-                            }.padding(.horizontal, 7).padding(.vertical, 3)
-                             .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
-                        }
-                    }
-                }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
-                Button { attachments.removeAll() } label: { Image(systemName: "trash") }
-                    .buttonStyle(.plain).disabled(disabled || busy).help("清空草稿附件").accessibilityLabel("清空草稿附件")
-            }
         }
-        .sheet(item: $preview) { AttachmentPreview(item: $0, destination: destination) }
         .alert(item: $notice) { Alert(title: Text("未添加附件"), message: Text($0.message), dismissButton: .default(Text("好"))) }
         .onChange(of: disabled) { _, value in if value { importJob?.cancel() } }
         .onDisappear { importJob?.cancel() }
@@ -140,6 +113,44 @@ private struct AttachmentPreview: View {
             }
             return added
         }.value
+    }
+}
+
+struct AttachmentStrip: View {
+    @Binding var attachments: [ChatAttachment]
+    let disabled: Bool
+    let destination: String
+    @State private var preview: ChatAttachment?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if !attachments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 5) {
+                        ForEach(attachments) { item in
+                            HStack(spacing: 5) {
+                                Button { preview = item } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: item.kind == .image ? "photo" : "doc.text")
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(verbatim: item.displayName).lineLimit(1).truncationMode(.middle)
+                                            Text(typeName(item) + " · " + attachmentSize(item)).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }.frame(maxWidth: 145, alignment: .leading)
+                                }.buttonStyle(.plain).help("预览将发送的内容：" + item.displayName)
+                                Button { attachments.removeAll { $0.id == item.id } } label: { Image(systemName: "xmark.circle.fill") }
+                                    .buttonStyle(.plain).foregroundStyle(.secondary).disabled(disabled)
+                                    .accessibilityLabel("移除" + item.displayName)
+                            }.padding(.horizontal, 7).padding(.vertical, 3)
+                             .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
+                        }
+                    }
+                }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
+                Button { attachments.removeAll() } label: { Image(systemName: "trash") }
+                    .buttonStyle(.plain).disabled(disabled).help("清空草稿附件").accessibilityLabel("清空草稿附件")
+            }
+        }
+        .sheet(item: $preview) { AttachmentPreview(item: $0, destination: destination) }
     }
 }
 

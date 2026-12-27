@@ -7,13 +7,23 @@ import AVFoundation
         let fixture = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         let files: [(String, ClosedRange<Double>)] = [
             ("dial", 0.50...0.56), ("ringback", 3.70...3.75),
-            ("connected", 0.25...0.29), ("hangup", 0.22...0.26)
+            ("connected", 0.25...0.29), ("hangup", 0.43...0.45)
         ]
         for (name, expected) in files {
             let file = fixture.appendingPathComponent(name + ".wav")
             let p = try AVAudioPlayer(contentsOf: file)
             precondition(expected.contains(p.duration) && p.numberOfChannels == 1)
-            print("PASS CC0 cue", name, p.duration)
+            if name == "hangup" {
+                let audio = try AVAudioFile(forReading: file)
+                precondition(audio.processingFormat.sampleRate == 24000)
+                let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(audio.length))!
+                try audio.read(into: buffer)
+                let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
+                let peak = samples.map { abs($0) }.max() ?? 0
+                precondition(peak > 0.04 && peak < 0.5)
+                precondition(samples.suffix(240).allSatisfy { abs($0) < 0.001 })
+            }
+            print("PASS call cue", name, p.duration)
         }
         let scratch = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("call-cue-tests-"+UUID().uuidString)
         try fm.createDirectory(at: scratch, withIntermediateDirectories:false)

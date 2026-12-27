@@ -22,7 +22,8 @@ import SwiftUI
         let additions = try await AttachmentControls.load([url],existingCount:1)
         precondition(additions.count == 1 && additions[0].text == "仅用于测试的附件")
         draft += additions
-        let controls = AttachmentControls(attachments:.constant(draft), disabled:false,destination:"示例服务")
+        let controls = AttachmentControls(attachments:.constant(draft), disabled:false)
+        _ = AttachmentStrip(attachments:.constant(draft), disabled:false,destination:"示例服务").body
         _ = controls.body
         _ = Text("示例").attachmentDropTarget(attachments:.constant(draft),disabled:true)
         print("Attachment controls smoke: OK (batch rollback, cap, file load, SwiftUI composition)")

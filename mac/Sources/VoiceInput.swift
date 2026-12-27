@@ -163,9 +163,11 @@ struct VoiceInputButton: View {
             if input.phase == 0 { input.start(onText) } else if input.phase == 2 { input.finish() } else { input.cancel() }
         } label: {
             Image(systemName: input.phase == 0 ? "mic" : "stop.circle.fill")
-                .foregroundStyle(input.phase == 2 ? Color.red : Color.secondary)
+                .font(.system(size: 16))
+                .frame(width: 30, height: 30).contentShape(Circle())
+                .foregroundStyle(input.phase == 2 ? Color.red : Color.primary)
         }
-        .buttonStyle(.borderless).disabled(disabled).keyboardShortcut(StudioShortcutPreferences.load(shortcutData).keyboard(.dictation))
+        .buttonStyle(.plain).disabled(disabled).keyboardShortcut(StudioShortcutPreferences.load(shortcutData).keyboard(.dictation))
         .help(StudioShortcutPreferences.load(shortcutData).hint(input.phase == 0 ? "本地语音输入，不自动发送" : input.phase == 2 ? "停止听写" : "取消听写",.dictation))
         .accessibilityLabel(input.phase == 0 ? "语音输入" : input.phase == 2 ? "停止听写" : "取消听写")
         .onDisappear { input.cancel() }
