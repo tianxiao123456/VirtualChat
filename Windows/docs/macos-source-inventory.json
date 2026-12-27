@@ -1,0 +1,355 @@
+{
+  "baseline": "d979fe089bc391ffc71e22dadf24bb0956550861",
+  "build": 38,
+  "platform": "macOS",
+  "swiftSources": [
+    {
+      "file": "APIConnectionPanel.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "APICredentialFiles.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "APIExtras.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ASRRefinement.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "App.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "AppLanguage.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "AppearanceClock.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "AttachmentControls.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "Attachments.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "BackgroundSettings.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallAudioCues.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallCaptionMorph.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallComputerTools.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallFloatingBall.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallInputDSP.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallLatency.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallModelPolicy.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallPromptContext.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallSpeechSegmenter.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallStreamingAPI.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CallVoiceSession.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ChatAPI.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ContextPreview.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ConversationStore.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CustomMark.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CustomVoice.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "CustomVoiceSettings.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "DefaultAgentPermission.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "DefaultFileOpener.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "DefaultWorkspaceSettings.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "FirstRunGate.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "FirstRunOnboarding.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "GoogleTTS.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "GoogleTTSRouting.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "GoogleTTSSettingsView.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "HistoryWindow.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "IdleSleepPrevention.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "LocalASRSession.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "LocalDraftCache.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "LocalSystemSpeechWriter.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "LongSpeech.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "MarkSettings.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "MessageAttachmentsBadge.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "MessageAudioMetadata.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "MessageInteraction.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ModelControl.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ModernCallSpeech.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "PersonalProfile.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ProfileSettings.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "ResourceGovernor.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "SavedAPIProfiles.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "StudioNotifications.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "StudioShortcuts.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "StudioStyle.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "StudioTone.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "UserMemory.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "UserMemorySettings.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceCallCore.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceCallView.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceDiscovery.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceDiscoveryRules.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceEngine.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceHubDiscovery.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceInput.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceLibrary.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceModelImport.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "VoiceSetup.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkBlenderRunner.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkBrowserPanel.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkChrome.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkCommandRunner.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkComputer.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkConversationFiles.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkEditorIntegration.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkFiles.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkGitSettings.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkMCPClient.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkMode.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkPersona.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkPluginCatalog.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkPluginManager.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkProjectExplorer.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkProtocol.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkSandbox.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkSandboxWire.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkSessionExtras.swift",
+      "portStatus": "pending"
+    },
+    {
+      "file": "WorkSkillManager.swift",
+      "portStatus": "pending"
+    }
+  ]
+}

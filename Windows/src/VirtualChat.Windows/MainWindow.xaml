@@ -1,0 +1,34 @@
+<Window x:Class="VirtualChat.Windows.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="VirtualChat">
+    <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="245"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0" Padding="16,20">
+            <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,6,0,22"><Border Width="42" Height="42" CornerRadius="21" Background="#6A977C"><FontIcon Glyph="&#xE91B;" FontSize="23" Foreground="White"/></Border><TextBlock Text="VirtualChat" FontSize="23" FontWeight="Bold" VerticalAlignment="Center"/></StackPanel>
+                <StackPanel Grid.Row="1" Spacing="4"><TextBlock Text="工作室" Opacity="0.55" Margin="6,0,0,8"/>
+                    <Button Content="陪聊" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="chat" Click="Navigate" CornerRadius="10"/>
+                    <Button Content="语音通话" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="call" Click="Navigate" CornerRadius="10"/>
+                    <Button Content="工作" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="work" Click="Navigate" CornerRadius="10"/>
+                    <Button Content="扩展" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="extensions" Click="Navigate" CornerRadius="10"/>
+                    <Button Content="文字转语音" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="tts" Click="Navigate" CornerRadius="10"/>
+                    <Button Content="音频库" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Tag="audio" Click="Navigate" CornerRadius="10"/>
+                </StackPanel>
+                <Grid Grid.Row="2" Margin="0,24,0,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid><TextBlock Text="最近对话" Opacity="0.55" VerticalAlignment="Center"/><Button Content="+" HorizontalAlignment="Right" Click="NewConversation" ToolTipService.ToolTip="新对话" CornerRadius="10"/></Grid>
+                    <TextBox x:Name="SearchBox" Grid.Row="1" PlaceholderText="搜索对话" TextChanged="SearchChanged" Margin="0,6,0,8" CornerRadius="10"/>
+                    <ListView x:Name="History" Grid.Row="2" DisplayMemberPath="Title" SelectionChanged="SelectConversation"/>
+                </Grid>
+                <StackPanel Grid.Row="3" Spacing="9"><TextBlock Text="Windows 移植开发版" Opacity="0.55" FontSize="12"/><Button Content="设置" Tag="settings" Click="Navigate" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" CornerRadius="10"/></StackPanel>
+            </Grid>
+        </Border>
+        <Grid Grid.Column="1" Padding="28,20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Grid Margin="0,0,0,16"><TextBlock x:Name="PageTitle" Text="会客室" FontWeight="SemiBold" FontSize="27" VerticalAlignment="Center"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8"><Button Content="新对话" Click="NewConversation" CornerRadius="12"/><Button Content="设置" Tag="settings" Click="Navigate" CornerRadius="12"/></StackPanel></Grid>
+            <Grid Grid.Row="1" x:Name="ChatPanel"><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <ScrollViewer x:Name="ConversationScroll"><StackPanel x:Name="Messages" Spacing="13" Margin="0,6,0,12"/></ScrollViewer>
+                <Border Grid.Row="1" Padding="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="19" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"><Grid ColumnDefinitions="*,Auto"><TextBox x:Name="Composer" PlaceholderText="给 VirtualChat 发消息…" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" MaxHeight="160" BorderThickness="0" Background="Transparent"/><Button Grid.Column="1" x:Name="Send" Content="↑" Click="SendMessage" VerticalAlignment="Bottom" CornerRadius="16" Width="48" Height="42"/></Grid></Border>
+                <Grid Grid.Row="2" Margin="0,10,0,0"><TextBlock x:Name="Status" Text="已就绪" Opacity="0.7" TextWrapping="Wrap"/><TextBlock x:Name="ModelLabel" HorizontalAlignment="Right" Opacity="0.65"/></Grid>
+            </Grid>
+            <ScrollViewer Grid.Row="1" x:Name="SettingsPanel" Visibility="Collapsed"><StackPanel MaxWidth="600" Spacing="14" HorizontalAlignment="Left"><TextBlock Text="AI 服务" FontSize="21" FontWeight="SemiBold"/><TextBlock Text="API Base URL"/><TextBox x:Name="BaseUrl" PlaceholderText="https://api.openai.com/v1" CornerRadius="10"/><TextBlock Text="模型 ID"/><TextBox x:Name="ModelId" CornerRadius="10"/><TextBlock Text="API Key（留空保留现有密钥）"/><PasswordBox x:Name="ApiKey" CornerRadius="10"/><TextBlock Text="密钥仅保存于 Windows 当前用户专用本地加密文件。更换地址不会自动复用旧密钥。" TextWrapping="Wrap" Opacity="0.7"/><Button Content="保存" Click="SaveSettings" CornerRadius="12"/><TextBlock x:Name="SettingsStatus" TextWrapping="Wrap"/><ToggleSwitch Header="夜间模式" Toggled="ThemeChanged"/></StackPanel></ScrollViewer>
+            <StackPanel Grid.Row="1" x:Name="PendingPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12"><TextBlock x:Name="PendingTitle" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="Windows 适配开发中，此模块尚未通过实机验收。" TextWrapping="Wrap" Opacity="0.65"/></StackPanel>
+        </Grid>
+    </Grid>
+</Window>

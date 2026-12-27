@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+artifacts/
+*.pfx
+*.key
+*.onnx
+*.pth
+*.ckpt
+*.wav
+*.mp3
+*.webm
+local-data/
