@@ -12,9 +12,16 @@ enum WorkPermission: String,CaseIterable,Identifiable {
 private enum WorkBrowserAction { case start,snapshot,back,reload,navigate(String),search(String),click(String),text(String,String) }
 private enum WorkApprovalAction {
     case list(String), read(String), write(SandboxedFileProposal)
-    case selectApp(WorkAppTarget), snapshot, computer(WorkComputerProposal), transmit(String)
+    case selectApp(WorkAppTarget), snapshot, computer(WorkComputerProposal), transmit(String, fromComputer: Bool = false)
     case command(WorkCommandProposal), blender(WorkBlenderProposal)
     case plugin(WorkPluginProposal),skill(String),browser(WorkBrowserAction),git(WorkGitRunner)
+
+    var requiresAccessibility: Bool {
+        switch self {
+        case .snapshot, .computer, .transmit(_, fromComputer: true): return true
+        default: return false
+        }
+    }
 }
 private struct WorkApproval: Identifiable {
     let id = UUID()
@@ -86,6 +93,10 @@ private struct WorkRun {
         self.defaultWorkspaceSettings=defaultWorkspaceSettings ?? DefaultWorkspaceSettings(defaults:sessionDefaults)
         automaticDefaultWorkspace=archiveURL==nil || defaultWorkspaceSettings != nil
         self.notifyWork=notifyWork ?? { event,id in if archiveURL==nil {StudioNotifications.shared.emit(event,id:id)} }
+        self.computer.onPermissionChange = { [weak self] trusted in
+            guard let self, !trusted, self.approval?.action.requiresAccessibility == true else { return }
+            self.fail(WorkComputerError.permission.localizedDescription)
+        }
         draftCache=try? LocalDraftCache(mode:"work",storeURL:archiveURL?.deletingLastPathComponent().appendingPathComponent("draft-work.json"))
         replyCache=try? LocalDraftCache(mode:"work-reply",storeURL:archiveURL?.deletingLastPathComponent().appendingPathComponent("draft-work-reply.json"))
         do {
@@ -308,6 +319,8 @@ private struct WorkRun {
         case .snapshot:
             activeTool="computer_snapshot";progressSummary=summary ?? "检查目标应用控件"
             guard computer.selected != nil else { fail("请先通过 computer_select 请求选择目标应用。辅助功能授权仍由你在系统设置中确认。");return }
+            computer.refreshPermission()
+            guard computer.isTrusted else { throw WorkComputerError.permission }
             approval=WorkApproval(title:"读取应用的可访问性控件",description:computer.selected?.name ?? "",action:.snapshot)
         case .press(let element):
             activeTool="computer_press";progressSummary=summary ?? "准备点击指定控件"
@@ -382,6 +395,12 @@ private struct WorkRun {
     var pendingApprovalTitle:String? { approval?.title }
     func approve(_ id:UUID) {
         guard let pending=approval,pending.id==id, running,run != nil else {return}
+        if pending.action.requiresAccessibility {
+            // A revoke can also happen while the snapshot preview is open.
+            computer.refreshPermission()
+            guard approval?.id == id else { return }
+            guard computer.isTrusted else { fail(WorkComputerError.permission.localizedDescription); return }
+        }
         approval=nil
         status="正在执行已批准的操作"
         switch pending.action {
@@ -428,12 +447,12 @@ private struct WorkRun {
                 try computer.select(target);result="目标应用已获批准："+target.bundleID+"；可请求 computer_snapshot。";needsPreview=false
             case .snapshot:result=try computer.snapshot();needsPreview=true
             case .computer(let proposal):result=try computer.apply(proposal);needsPreview=false
-            case .transmit(let data):result=data;needsPreview=false
+            case .transmit(let data, _):result=data;needsPreview=false
             case .command,.blender,.plugin,.browser,.git:return
             }
             if needsPreview {
                 let outbound=String(result.prefix(WorkProtocol.maxResultCharacters))+(result.count>WorkProtocol.maxResultCharacters ? "\n[内容已截断]" : "")
-                approval=WorkApproval(title:"确认发送工具结果",description:outbound,action:.transmit(outbound))
+                approval=WorkApproval(title:"确认发送工具结果",description:outbound,action:.transmit(outbound,fromComputer:pending.action.requiresAccessibility))
                 progressSummary="检查结果是否可发送";status="请检查将发送的内容";if let pending=approval {notifyWork(.workNeedsAttention,pending.id)};return
             }
             log.append("✓ "+pending.title+" ｜ "+activeTool)
@@ -540,6 +559,9 @@ struct WorkModeView: View {
                 if let ref = model.replyDraft {
                     MessageReplyComposer(reference: ref, onCancel: { model.setReply(nil) }).padding(.horizontal, 8)
                 }
+                workspaceBar
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
                 MessageComposer(
                     placeholder: "描述想完成的工作…", inputLabel: "工作任务", sendLabel: "发送工作任务",
                     draft: $model.draft, attachments: $model.draftAttachments, focused: $composerFocused,
@@ -562,13 +584,12 @@ struct WorkModeView: View {
                     },
                     onMemory: { onSettings(.memory) }
                 ).id(model.sessionID)
-                HStack(spacing: 8) {
-                    workspaceBar
-                    permissionControl.fixedSize()
-                    if !model.running && quietStatus {
-                        Image(systemName: "checkmark.circle").foregroundStyle(accent).studioTip(model.status).accessibilityLabel(model.status)
-                    }
-                }.padding(.horizontal, 8)
+                if !model.running && quietStatus {
+                    Image(systemName: "checkmark.circle").foregroundStyle(accent)
+                        .studioTip(model.status).accessibilityLabel(model.status)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .trailing)
+                        .padding(.horizontal, 8)
+                }
                 if model.running { activityLine }
                 if model.running || (!model.status.isEmpty && !quietStatus) {
                     HStack {
@@ -729,10 +750,14 @@ struct WorkModeView: View {
                     },disabled:model.running,showsTitle:true)
                     Divider().padding(.vertical,3)
                     workActionRow("在系统内授予无障碍权限",icon:"accessibility",disabled:model.running){showWorkActions=false;DispatchQueue.main.async {computer.requestPermission()}}
-                    workActionRow("重新检查权限",icon:"arrow.clockwise",disabled:model.running){computer.refreshPermission();showWorkActions=false}
+                    workActionRow("重新检查权限",icon:"arrow.clockwise",disabled:model.running){computer.refreshPermission()}
                     Label(computer.isTrusted ? "无障碍权限已开启" : "尚未授予无障碍权限",systemImage:computer.isTrusted ? "checkmark.shield" : "shield")
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal,8).padding(.vertical,4)
-                }.padding(10).frame(width:282)
+                    if !computer.isTrusted {
+                        Text("若开关已打开，请在辅助功能中移除旧条目，再添加当前版本。")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).padding(.horizontal,8)
+                    }
+                }.padding(10).frame(width:282).onAppear { computer.refreshPermission() }
     }
     private func workActionRow(_ title:String,icon:String,disabled:Bool,action:@escaping ()->Void)->some View {
         Button(action:action) {
@@ -744,21 +769,27 @@ struct WorkModeView: View {
         }.buttonStyle(.plain).disabled(disabled).accessibilityLabel(title)
     }
     private var workspaceBar:some View {
-        HStack(spacing:6) {
+        HStack(spacing:10) {
             Menu {
                 Button("选择项目文件夹…"){model.chooseFolder()}
                 Button("关闭项目，返回默认工作区"){model.clearWorkspace()}
                     .disabled(model.workspace==nil || model.usingDefaultWorkspace)
             } label:{
-                HStack(spacing:5){Image(systemName:model.usingDefaultWorkspace ? "folder.badge.gearshape" : "folder");if let root=model.workspace {Group {if model.usingDefaultWorkspace {Text("默认工作区")}else{Text(verbatim:root.lastPathComponent)}}.lineLimit(1).truncationMode(.middle).frame(maxWidth:120)}else{Text("选择项目")}}
-            }.menuStyle(.borderlessButton).buttonBorderShape(.capsule).frame(maxWidth: 160)
+                HStack(spacing:5) {
+                    Image(systemName:model.usingDefaultWorkspace ? "folder.badge.gearshape" : "folder")
+                    if model.usingDefaultWorkspace { Text("默认工作区") }
+                    else if let root=model.workspace { Text(verbatim:root.lastPathComponent) }
+                    else { Text("选择项目") }
+                }.lineLimit(1).truncationMode(.middle)
+            }.menuStyle(.borderlessButton).buttonBorderShape(.capsule)
+                .frame(maxWidth: 150).fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel(model.usingDefaultWorkspace ? "默认工作区" : (model.workspace?.lastPathComponent ?? "选择项目"))
                 .disabled(model.running).studioTip(model.workspace?.path ?? "选择允许读取和编辑的项目目录")
             if model.workspace != nil {
                 Button {showExplorer=true} label:{Image(systemName:"sidebar.left")}.buttonStyle(StudioQuietButtonStyle()).disabled(model.running).keyboardShortcut(shortcuts.keyboard(.files)).accessibilityLabel("浏览项目文件").studioTip(shortcuts.hint("本机浏览项目文件，插入相对路径",.files))
                     .contextMenu { Button("代码编辑器和 VS Code"){showEditor=true} }
             }
-            Spacer(minLength:0)
+            permissionControl.fixedSize()
         }
     }
     private func isLongApproval(_ action:WorkApprovalAction)->Bool {switch action {case .command,.blender,.plugin:return true;default:return false}}

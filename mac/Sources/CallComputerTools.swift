@@ -151,17 +151,25 @@ enum CallComputerProtocol {
         if value {
             enabled = true
             computer = injected ?? WorkComputer()
+            computer?.onPermissionChange = { [weak self] trusted in
+                guard let self, self.enabled else { return }
+                if trusted { self.publish() }
+                else { self.cancelTurn(clearSelection: false) }
+            }
             try? computer?.select(nil)
             refresh()
         } else {
             cancelTurn(clearSelection: true)
             enabled = false
+            computer?.onPermissionChange = nil
             computer = nil
             publish()
         }
     }
-    /// User interaction only. Merely enabling/refreshing never asks macOS for
-    /// permission and never inspects a window.
+    /// Merely enabling/refreshing never asks macOS for permission or reads a window.
+    func refreshPermission() {
+        if enabled { computer?.refreshPermission() }
+    }
     func refresh() {
         guard enabled, let computer else { publish(); return }
         let old = computer.selected

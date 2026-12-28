@@ -755,3 +755,4 @@
 "未提供用量：%lld 次" = "Usage unavailable for %lld requests";
 "通话语音合成" = "Call speech synthesis";
 "按本机日期统计，仅累计 API 返回的 Token。未提供用量的请求单独标记。" = "Uses the local date. Only tokens reported by the API are counted. Requests without usage are shown separately.";
+"若开关已打开，请在辅助功能中移除旧条目，再添加当前版本。" = "If access is already on, remove the old entry in Accessibility and add this version again.";

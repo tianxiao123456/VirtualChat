@@ -29,7 +29,9 @@ private final class SleepAssertionFixture:IdleSleepBackend {
         let defaults=UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
         let ax=AppSelectionFixture()
-        let computer=WorkComputer(backend:ax)
+        let permission = WorkAccessibilityPermission(read: { ax.trusted })
+        let computer=WorkComputer(backend:ax,permission:permission)
+        let callScope = WorkComputer(backend:AppSelectionFixture(),permission:permission)
         var request=0
         var notified:[StudioNotificationEvent]=[]
         let helper=URL(fileURLWithPath:CommandLine.arguments[2])
@@ -61,6 +63,8 @@ private final class SleepAssertionFixture:IdleSleepBackend {
                 precondition(messages.last?.replyTo?.excerpt=="不允许的应用")
                 precondition(messages.last?.requestText.contains("不允许的应用")==true)
                 return #"{"type":"final","text":"引用确认"}"#
+            case 15,17,19: return #"{"type":"tool","name":"computer_select","bundleID":"com.apple.calculator"}"#
+            case 16,18,20: return #"{"type":"tool","name":"computer_snapshot"}"#
             default:fatalError("unexpected request")
             }
         })
@@ -81,6 +85,9 @@ private final class SleepAssertionFixture:IdleSleepBackend {
         precondition(FileManager.default.fileExists(atPath:project.appendingPathComponent("auto.txt").path))
         model.newSession();model.setPermission(.autoWorkspace);model.draft="读取并发送";model.start(settings:cfg,originalPersona:"温和",testKey:"")
         await until{model.pendingApprovalTitle=="确认发送工具结果"};precondition(request==6)
+        ax.trusted=false;callScope.refreshPermission()
+        precondition(!computer.isTrusted && model.pendingApprovalTitle=="确认发送工具结果")
+        ax.trusted=true;computer.refreshPermission()
         model.approve(model.pendingApprovalID!);await until{!model.running};precondition(request==7)
         model.setWorkspace(project);precondition(model.permission == .confirmEach)
         try Data("print('COMMAND CHECK PASSED')".utf8).write(to:project.appendingPathComponent("test.py"))
@@ -106,6 +113,27 @@ private final class SleepAssertionFixture:IdleSleepBackend {
         model.draft="补充说明";model.start(settings:cfg,originalPersona:"温和",testKey:"")
         await until{!model.running};precondition(model.replyDraft==nil && model.messages.dropLast().last?.replyTo?.targetID==target.id)
         print("PASS work quote target scoped to session, propagated into model payload and persisted in sent message")
+        for step in [16,18,20] {
+            model.newSession();model.setPermission(.autoWorkspace)
+            model.draft="撤回权限";model.start(settings:cfg,originalPersona:"fixture",testKey:"")
+            await until { model.pendingApprovalTitle == "选择目标应用" }
+            model.approve(model.pendingApprovalID!)
+            await until { model.pendingApprovalTitle == "读取应用的可访问性控件" }
+            if step != 16 {
+                model.approve(model.pendingApprovalID!)
+                await until { model.pendingApprovalTitle == "确认发送工具结果" }
+            }
+            let stale = model.pendingApprovalID!
+            ax.trusted = false
+            if step == 20 { model.approve(stale) } else { callScope.refreshPermission() }
+            precondition(!computer.isTrusted && !callScope.isTrusted && !model.running && model.pendingApprovalID == nil)
+            precondition(model.status.contains("辅助功能"))
+            ax.trusted=true;callScope.refreshPermission()
+            model.approve(stale)
+            precondition(computer.isTrusted && request == step && model.pendingApprovalID == nil && callScope.selected == nil)
+        }
+        precondition(ax.captures == 3)
+        print("PASS AX revocation cancels read and transmission approvals, regrant cannot replay, file approvals unaffected")
         precondition(notified.contains(.workProgress) && notified.contains(.workComplete) && notified.contains(.workNeedsAttention))
         // Default/project switching uses an isolated home fixture, never actual workspace data.
         let testHome=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("VirtualChatWorkspaceSwitchTest-"+UUID().uuidString)

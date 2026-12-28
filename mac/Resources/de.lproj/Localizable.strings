@@ -755,3 +755,4 @@
 "未提供用量：%lld 次" = "Ohne Angabe bei %lld Anfragen";
 "通话语音合成" = "Anruf-Sprachausgabe";
 "按本机日期统计，仅累计 API 返回的 Token。未提供用量的请求单独标记。" = "Gezählt werden nur von der API gemeldete Tokens nach lokalem Datum. Anfragen ohne Angabe erscheinen separat.";
+"若开关已打开，请在辅助功能中移除旧条目，再添加当前版本。" = "Wenn der Zugriff schon aktiviert ist, entferne den alten Eintrag unter „Bedienungshilfen“ und füge die aktuelle Version hinzu.";

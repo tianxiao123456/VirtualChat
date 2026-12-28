@@ -2724,6 +2724,7 @@ struct CallDuplexTimingEvent {
         guard computerUseEnabled else{
             return try await callProvider(config:config,messages:messages,persona:persona,receive:receive)
         }
+        computerCoordinator?.refreshPermission()
         guard computerTrusted,let target=computerSelected,let computer=computerCoordinator else{
             // Opted in, but not yet explicitly scoped: no computer operation
             // may be implied. Reject tool envelopes without blocking normal

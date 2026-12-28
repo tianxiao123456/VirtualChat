@@ -2,7 +2,8 @@
 set -eu
 cd "${0:A:h}"
 ROOT="$PWD"
-BUILD="$ROOT/build"
+BUILD="${VIRTUALCHAT_BUILD_DIR:-$ROOT/build}"
+SIGN_IDENTITY="${VIRTUALCHAT_SIGN_IDENTITY:--}"
 APP="$BUILD/VirtualChat.app"
 mkdir -p "$BUILD" "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
@@ -16,8 +17,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>zh-Hant</string><string>en</string><string>ja</string><string>fr</string><string>ko</string><string>de</string></array>
-<key>CFBundleShortVersionString</key><string>2.6.11</string>
-<key>CFBundleVersion</key><string>38</string>
+<key>CFBundleShortVersionString</key><string>2.6.13</string>
+<key>CFBundleVersion</key><string>40</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>你主动使用语音输入或开始语音通话时访问麦克风，仅用于本机转写，不保存或上传录音。</string>
@@ -76,9 +77,12 @@ chmod +x "$APP/Contents/MacOS/VirtualChatCompanion"
 /usr/bin/xcrun swiftc -swift-version 5 -target x86_64-apple-macos14.0 -O -parse-as-library "$ROOT/Sources/WorkFiles.swift" "$ROOT/Sources/WorkSandboxWire.swift" "$ROOT/Helpers/WorkSandboxMain.swift" -o "$BUILD/VirtualChatWorkFileHelper-x86_64"
 /usr/bin/lipo -create "$BUILD/VirtualChatWorkFileHelper-arm64" "$BUILD/VirtualChatWorkFileHelper-x86_64" -output "$APP/Contents/Helpers/VirtualChatWorkFileHelper"
 chmod +x "$APP/Contents/Helpers/VirtualChatWorkFileHelper"
-/usr/bin/codesign --force --sign - "$APP/Contents/Helpers/VirtualChatWorkFileHelper"
+/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$APP/Contents/Helpers/VirtualChatWorkFileHelper"
 /usr/bin/codesign --verify --strict "$APP/Contents/Helpers/VirtualChatWorkFileHelper"
 /usr/bin/plutil -lint "$APP/Contents/Info.plist"
-/usr/bin/codesign --force --sign - "$APP"
-/usr/bin/codesign --verify --strict "$APP"
+/usr/bin/codesign --force --sign "$SIGN_IDENTITY" "$APP"
+/usr/bin/codesign --verify --deep --strict "$APP"
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+    echo "Local ad-hoc build. macOS privacy permissions may need to be granted again after rebuilding." >&2
+fi
 echo "$APP"

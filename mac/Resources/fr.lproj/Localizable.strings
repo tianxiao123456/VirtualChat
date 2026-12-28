@@ -755,3 +755,4 @@
 "未提供用量：%lld 次" = "Sans données : %lld requêtes";
 "通话语音合成" = "Synthèse vocale en appel";
 "按本机日期统计，仅累计 API 返回的 Token。未提供用量的请求单独标记。" = "Seuls les jetons déclarés par l’API sont comptés, selon la date locale. Les requêtes sans données sont indiquées séparément.";
+"若开关已打开，请在辅助功能中移除旧条目，再添加当前版本。" = "Si l’accès est déjà activé, retirez l’ancienne entrée dans Accessibilité et ajoutez la version actuelle.";

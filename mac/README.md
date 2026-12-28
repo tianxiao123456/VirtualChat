@@ -1,6 +1,6 @@
 # VirtualChat (macOS)
 
-VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.6.11 (build 38) public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
+VirtualChat is a native SwiftUI desktop client for configurable AI conversations, optional local text-to-speech, voice calls, and a separate work mode. This is the **2.6.13 (build 40) public source edition**, with a generic original companion persona and no third-party character imagery, private recording, voice model, API credential, personal conversation, or user memory.
 
 ## Build
 
@@ -17,6 +17,13 @@ VirtualChat is a native SwiftUI desktop client for configurable AI conversations
 - Workspace features provide restricted file operations, optional sandbox execution, a local editor, and a separately isolated browser. Review and authorize access to a workspace or tools. macOS accessibility/microphone/speech permissions are controlled by the user.
 - Optional standalone browser installation: `bash Tests/WorkChrome/install-lightweight-runtime.sh`. This downloads a pinned official Chrome for Testing headless shell only when you explicitly run it. See `Tests/WorkChrome/RUNTIME.md`; check upstream updates before distribution.
 - Monaco Editor is distributed under its included MIT license and third-party notices in `Resources/MonacoOffline/`. Other optional runtimes (Chrome, Blender, GPT-SoVITS, etc.) are not distributed here and are governed by their upstream licenses. The app does not represent or reproduce any real VTuber or character.
+
+## Updates in 2.6.12 and 2.6.13
+
+- Work and calls now refresh the same macOS Accessibility status on return to the app. Each mode keeps its own target and approvals. Revocation cancels pending computer actions and snapshot sharing.
+- TextEdit documents and Calculator controls now work with the accessibility attributes observed on macOS 26. The project picker, file browser and permission menu sit above the work composer.
+- Run `./package-mac.sh` to build a local DMG and checksum in `build/dmg`. The script also accepts a path to an existing public build. Ad-hoc builds may need fresh Accessibility approval after an update.
+- For an opt-in native check, close Calculator and TextEdit and run `Tests/WorkMode/run-native.sh` from a host with Accessibility access. The test uses a scripted provider, presses 7 and clears the calculator, then edits and restores a temporary document.
 
 ## Recent updates (2.6.0–2.6.11)
 

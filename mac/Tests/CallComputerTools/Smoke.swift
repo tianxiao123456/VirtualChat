@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor private final class FixtureAX: WorkComputerBackend {
@@ -115,7 +116,12 @@ import Foundation
         let editor=WorkAppTarget(id:11113,name:"Fixture TextEdit",bundleID:"com.apple.TextEdit",launchedAt:date)
         let unsupportedApp=WorkAppTarget(id:11114,name:"Fixture Terminal",bundleID:"com.apple.Terminal",launchedAt:date)
         backend.apps=[calc,editor,unsupportedApp]
-        let computer=WorkComputer(backend:backend)
+        let notifications = NotificationCenter()
+        let permission = WorkAccessibilityPermission(center: notifications, read: { backend.trusted })
+        let computer=WorkComputer(backend:backend, permission:permission)
+        let workBackend = FixtureAX()
+        workBackend.apps = [calc, editor]
+        let work = WorkComputer(backend:workBackend, permission:permission)
         let listener=FixtureListener(),provider=FixtureProvider()
         var renders=[String]()
         let call=VoiceCallModel(listener:listener,player:FixturePlayer(),
@@ -266,6 +272,37 @@ import Foundation
         try await done("tool budget")
         precondition(provider.requests.count==count+4 && call.computerApproval==nil)
         precondition(provider.requests.last!.persona.contains("还有 0 次工具请求额度"))
+        // Separate processes are unnecessary to simulate delayed TCC updates.
+        // Work and call have independent backends and share only AX trust.
+        try work.select(editor)
+        precondition(call.computerSelected == calc && work.selected == editor)
+        count = provider.requests.count
+        plan([snapshot]); listener.say("撤权测试")
+        try await approveRead()
+        let revoked = try await next("确认发送控件快照")
+        backend.trusted = false
+        work.refreshPermission()
+        precondition(!work.isTrusted && !call.computerTrusted && call.computerApproval == nil)
+        backend.trusted = true
+        call.refreshComputerApplications()
+        call.approveComputer(revoked.id)
+        try await done("revoked snapshot")
+        precondition(provider.requests.count == count + 1 && call.computerTrusted && work.isTrusted)
+        precondition(work.selected == editor && call.computerSelected == calc && workBackend.captures == 0)
+        backend.trusted = false
+        notifications.post(name:NSApplication.didBecomeActiveNotification, object:nil)
+        precondition(!work.isTrusted && !call.computerTrusted)
+        backend.trusted = true
+        try await wait("delayed foreground permission refresh"){work.isTrusted && call.computerTrusted}
+        call.setComputerUseEnabled(false)
+        let reads = backend.runningReads
+        backend.trusted = false
+        work.refreshPermission()
+        backend.trusted = true
+        work.refreshPermission()
+        precondition(work.isTrusted && !call.computerTrusted && call.computerSelected == nil)
+        precondition(backend.runningReads == reads && workBackend.requests == 0)
+        print("PASS bidirectional AX sync, foreground recheck, separate targets, revoked preview, disabled call stays off")
         call.hangUp()
         precondition(provider.queue.isEmpty && backend.requests==0)
         print("PASS disallowed model app selection, failed tool stream no retry, 3-tool bound, no permission request")

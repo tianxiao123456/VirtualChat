@@ -31,7 +31,7 @@ enum WorkComputerError: LocalizedError {
     case permission, unsupportedApplication, targetUnavailable, selectionChanged, snapshotUnavailable, stale, forbidden, changed, invalidText, axFailure
     var errorDescription: String? {
         switch self {
-        case .permission: return "未获得 macOS 辅助功能授权。请由本人在系统设置中允许此应用，再刷新授权状态。"
+        case .permission: return "macOS 尚未允许当前版本使用辅助功能。如果开关已打开，请在隐私与安全性 → 辅助功能中移除旧条目，再添加当前的 VirtualChat。"
         case .unsupportedApplication: return "首版仅支持列表中的本地原生应用；浏览器、终端、系统设置及敏感应用不开放。"
         case .targetUnavailable: return "所请求的白名单应用未运行或存在多个实例；请打开唯一目标窗口后重新请求。"
         case .selectionChanged: return "当前应用未选择、已退出、重新启动或窗口已切换。请重新选择并读取快照。"
@@ -103,7 +103,7 @@ enum WorkComputerPolicy {
             let keys: Set<String> = ["0","1","2","3","4","5","6","7","8","9",".",",","+","−","-","×","*","÷","/","=","%",
                                      "ac","c","±","+/-","clear","all clear","add","subtract","multiply","divide","equals",
                                      "decimal point","clear all","plus","minus","percent","plus/minus",
-                                     "加","减","乘","除","等于","小数点","清除","全部清除","正负","百分比"]
+                                     "加","减","乘","除","等于","小数点","点","清除","全部清除","正负","更改正负号","百分比"]
             return !labels.isEmpty && labels.allSatisfy(keys.contains)
         default:
             return false
@@ -137,21 +137,70 @@ enum WorkComputerPolicy {
     func invalidate()
 }
 
+/// AX trust belongs to the process. Only this boolean crosses mode boundaries.
+/// The backends, selected apps, captured elements and approvals stay separate.
+@MainActor final class WorkAccessibilityPermission {
+    static let system = WorkAccessibilityPermission(read: { AXIsProcessTrusted() })
+    private let read: () -> Bool
+    private var foreground: AnyCancellable?
+    private var delayedCheck: Task<Void, Never>?
+    private let changes = CurrentValueSubject<Bool, Never>(false)
+
+    init(center: NotificationCenter = .default, read: @escaping () -> Bool) {
+        self.read = read
+        foreground = center.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.refreshAfterSettings() }
+    }
+
+    func observe(_ receive: @escaping (Bool) -> Void) -> AnyCancellable {
+        refresh()
+        return changes.sink(receiveValue: receive)
+    }
+
+    func refresh() {
+        let trusted = read()
+        if trusted != changes.value { changes.send(trusted) }
+    }
+
+    // macOS may finish updating the decision just after returning to the app.
+    // Never prompt, poll in the background, or inspect an app window here.
+    func refreshAfterSettings() {
+        delayedCheck?.cancel()
+        refresh()
+        delayedCheck = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
+            self?.refresh()
+        }
+    }
+}
+
 @MainActor final class WorkComputer: ObservableObject {
     @Published private(set) var applications: [WorkAppTarget] = []
     @Published private(set) var selected: WorkAppTarget?
     @Published private(set) var isTrusted = false
 
+    private let permission: WorkAccessibilityPermission
+    private var permissionObservation: AnyCancellable?
+    var onPermissionChange: ((Bool) -> Void)?
     private let backend: any WorkComputerBackend
     private let clock: () -> Date
     private var records: [String: WorkAXRecord] = [:]
     private var snapshotExpires = Date.distantPast
     private var pending: [UUID: WorkComputerProposal] = [:]
 
-    init(backend: (any WorkComputerBackend)? = nil, clock: @escaping () -> Date = Date.init) {
+    init(backend: (any WorkComputerBackend)? = nil, permission: WorkAccessibilityPermission? = nil,
+         clock: @escaping () -> Date = Date.init) {
         self.backend = backend ?? NativeWorkComputerBackend()
+        self.permission = permission ?? backend.map { source in
+            WorkAccessibilityPermission(read: { source.trusted })
+        } ?? .system
         self.clock = clock
-        refreshPermission()
+        permissionObservation = self.permission.observe { [weak self] trusted in
+            guard let self, self.isTrusted != trusted else { return }
+            self.isTrusted = trusted
+            if !trusted { self.invalidate() }
+            self.onPermissionChange?(trusted)
+        }
         refreshApplications()
     }
 
@@ -179,13 +228,12 @@ enum WorkComputerPolicy {
         selected = target
     }
     func refreshPermission() {
-        isTrusted = backend.trusted
-        if !isTrusted { invalidate() }
+        permission.refresh()
     }
     /// Call only from an explicit user-facing permission button.
     func requestPermission() {
         backend.requestPermission()
-        refreshPermission()
+        permission.refreshAfterSettings()
     }
     func invalidate() {
         records.removeAll(); pending.removeAll()
@@ -289,7 +337,7 @@ enum WorkComputerPolicy {
     private var elements: [String: AXUIElement] = [:]
 
     func requestPermission() {
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
     }
     func runningApps() -> [WorkAppTarget] {
@@ -309,9 +357,6 @@ enum WorkComputerPolicy {
     }
     private func string(_ element: AXUIElement,_ attribute:String) -> String {
         attr(element,attribute) as? String ?? ""
-    }
-    private func boolean(_ element: AXUIElement,_ attribute:String) -> Bool {
-        attr(element,attribute) as? Bool ?? false
     }
     private func typedElement(_ value: CFTypeRef?) -> AXUIElement? {
         guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
@@ -340,13 +385,21 @@ enum WorkComputerPolicy {
         let role = string(e,kAXRoleAttribute as String), subrole = string(e,kAXSubroleAttribute as String)
         let title = string(e,kAXTitleAttribute as String), detail = string(e,kAXDescriptionAttribute as String)
         let identifier = string(e,kAXIdentifierAttribute as String)
-        let enabled = boolean(e,kAXEnabledAttribute as String)
+        var enabledValue: CFTypeRef?
+        let enabledStatus = AXUIElementCopyAttributeValue(e, kAXEnabledAttribute as CFString, &enabledValue)
+        var enabled = enabledStatus == .success && (enabledValue as? Bool) == true
         let base = WorkAXInfo(role:role,subrole:subrole,title:title,detail:detail,identifier:identifier,value:nil,
                               enabled:enabled,valueSettable:false,pressable:false)
         guard !WorkComputerPolicy.sensitive(base) else { throw WorkComputerError.forbidden }
         var settable = DarwinBoolean(false)
         if app.bundleID == "com.apple.TextEdit", role == kAXTextAreaRole as String {
-            _ = AXUIElementIsAttributeSettable(e,kAXValueAttribute as CFString,&settable)
+            if AXUIElementIsAttributeSettable(e,kAXValueAttribute as CFString,&settable) != .success {
+                settable = false
+            }
+            // TextEdit on macOS 26 omits AXEnabled on its writable document.
+            // Only a specifically unsupported attribute can use AXValue's
+            // writability. Explicit false, timeouts and other errors stay denied.
+            if enabledStatus == .attributeUnsupported && settable.boolValue { enabled = true }
         }
         // Do not fetch arbitrary AX values or values of text fields, secure fields,
         // web content and other apps. Limit plain text document handling to 4000 chars.
@@ -355,7 +408,10 @@ enum WorkComputerPolicy {
            text.count <= 4000, !WorkComputerPolicy.sensitive(text) { value = text }
         else if app.bundleID == "com.apple.calculator", ["AXStaticText","AXTextField"].contains(role),
                 let text = attr(e,kAXValueAttribute as String) as? String,
-                text.count <= 200, !WorkComputerPolicy.sensitive(text) { value = text }
+                text.count <= 200, !WorkComputerPolicy.sensitive(text) {
+            // Calculator prefixes even plain decimal numbers with directional marks.
+            value = text.replacingOccurrences(of:"\u{200E}",with:"").replacingOccurrences(of:"\u{200F}",with:"")
+        }
         var actions: CFArray?
         let pressable = role == kAXButtonRole as String &&
             AXUIElementCopyActionNames(e,&actions) == .success &&
