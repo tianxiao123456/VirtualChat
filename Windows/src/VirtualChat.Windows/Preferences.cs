@@ -36,6 +36,9 @@ public sealed partial class MainWindow
         playerTimer.Tick += UpdatePlayback;
         Root.PreviewKeyDown+=HandleShortcut;
         ready = true;
+        Localize();
+        if(!LocalSettings.Smoke && !prefs.Introduced && !File.Exists(Path.Combine(LocalSettings.Root,"studio-v1.json")))
+            Root.Loaded+=(_,_)=>{if(!prefs.Introduced && guide==null)Introduction(0);};
     }
     private void ListProfiles()
     {

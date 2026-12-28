@@ -72,7 +72,8 @@ public sealed partial class MainWindow
             return panel;
         }
         Group("应用设置");
-        Add("通用","\uE713","本机 存储 目录 数据",Fields(Label("VirtualChat   2.6.13",16,true),
+        Add("通用","\uE713","本机 存储 目录 数据",Fields(Label("VirtualChat   2.6.13",16,true),languagesMenu,reduceMotion,
+            Pill("回看首次引导",(_,_)=>{CloseSettings(false);Introduction(0);}),
             new TextBlock { Text=LocalSettings.Root,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true },
             Pill("打开本地数据目录",async (_,_)=>{try {await global::Windows.System.Launcher.LaunchFolderPathAsync(LocalSettings.Root);} catch(Exception ex){OptionStatus.Text=ex.Message;}})));
         Add("连接","\uE71B","模型 API 服务 Base URL ID Key 密钥 地址 model",ConnectionGroup);
@@ -122,7 +123,7 @@ public sealed partial class MainWindow
         Add("语音合成服务","\uE767","Google TTS 云端",Fields(CloudVoice,CloudKey,new TextBlock { Text="在声音与声库中选择 Google Cloud TTS 后，朗读文字会发送给 Google，可能产生费用。",TextWrapping=TextWrapping.Wrap }));
         Add("语音识别","\uE720","听写 麦克风",Fields(Recognizer,Pill("Windows 麦克风权限",async (_,_)=>{try {await global::Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-microphone"));}catch(Exception ex){OptionStatus.Text=ex.Message;}})));
         ConnectionGroup.Children.Remove(CallModel);
-        Add("语音通话","\uE717","通话模型",Fields(CallModel,Label("静音时仍可输入文字继续通话。")));
+        Add("语音通话","\uE717","通话模型",Fields(CallModel,duplex,denoise,recheck,floating,latency,Label("静音时仍可输入文字继续通话。")));
         Group("工作");
         Add("工作区","\uE821","本地记录 项目 workspace",WorkspaceGroup);
         forms.Children.Add(NoSettings);
@@ -157,11 +158,11 @@ public sealed partial class MainWindow
     private void ApplyFilter(string query)
     {
         bool searching=!string.IsNullOrWhiteSpace(query);
-        settingTitle.Text=searching?"搜索设置":selectedSection;
+        settingTitle.Text=L(searching?"搜索设置":selectedSection);
         bool found=false;
         foreach(var tab in settingsTabs)
         {
-            bool match=searching?ComposerDraft.Matches(query,tab.Terms):tab.Title==selectedSection;
+            bool match=searching?ComposerDraft.Matches(query,tab.Terms+" "+L(tab.Title)):tab.Title==selectedSection;
             tab.Tab.Visibility=!searching || match ? Visibility.Visible:Visibility.Collapsed;
             tab.Tab.Background=match ? Ink(0x3078e5,50):Ink(0,0);
             tab.Form.Visibility=match?Visibility.Visible:Visibility.Collapsed;
@@ -184,8 +185,10 @@ public sealed partial class MainWindow
             autoMemory.IsOn=prefs.AutoMemory;allowRecall.IsOn=prefs.RecallScopes.Contains(RecallScope);
             allowRecall.Header=$"允许 {config.Account} · {new Uri(config.BaseURL).Host} 使用自动记忆";
             recallPreview.Text=ReadRecall(null);
+            languagesMenu.SelectedIndex=Math.Max(0,Array.IndexOf(codes,prefs.Language));reduceMotion.IsChecked=prefs.ReduceMotion;
             FillShortcuts(prefs);SelectMark(prefs.Mark);
             zoneBox.SelectedIndex=1+zones.FindIndex(x=>x.Id==prefs.TimeZone);
+            duplex.IsOn=prefs.Duplex;denoise.IsOn=prefs.Denoise;recheck.IsOn=prefs.Recheck;floating.IsOn=prefs.FloatCall;
             nightMute.IsOn=prefs.NightMute;
             Persona.Text=prefs.Persona;MemoryText.Text=prefs.Memory;Theme.SelectedIndex=prefs.Theme;UseSummary.IsOn=prefs.Summary;
             Voice.SelectedIndex=prefs.Voice; Device.SelectedIndex=prefs.Device;Recognizer.SelectedIndex=Math.Max(0,Array.IndexOf(languages,prefs.Recognizer));
@@ -221,16 +224,16 @@ public sealed partial class MainWindow
                 settingsStore.Save(next,ApiKey.Password);
                 config=next;ListProfiles();
             }
-            prefs=prefs with { AutoMemory=autoMemory.IsOn,RecallScopes=scopes.ToArray(),Shortcuts=shortcuts, Name=nameBox.Text.Trim(), Profile=profileBox.Text, Mark=pendingMark,
+            prefs=prefs with { Language=codes[Math.Max(0,languagesMenu.SelectedIndex)],ReduceMotion=reduceMotion.IsChecked==true,AutoMemory=autoMemory.IsOn,RecallScopes=scopes.ToArray(),Shortcuts=shortcuts, Name=nameBox.Text.Trim(), Profile=profileBox.Text, Mark=pendingMark,
                 TimeZone=zoneBox.SelectedIndex>0 ? zones[zoneBox.SelectedIndex-1].Id:"",
                 Tint=tint.Length==0?null:Convert.ToInt32(tint,16), Fill=fillImage.IsChecked==true,
-                Opacity=opacityBar.Value/100, Theme=Theme.SelectedIndex,NightMute=nightMute.IsOn,
+                Denoise=denoise.IsOn,Recheck=recheck.IsOn,FloatCall=floating.IsOn,Duplex=duplex.IsOn,Opacity=opacityBar.Value/100, Theme=Theme.SelectedIndex,NightMute=nightMute.IsOn,
                 WorkModel=WorkModel.Text.Trim(),CallModel=CallModel.Text.Trim(),
                 Persona=Persona.Text,Memory=MemoryText.Text,Summary=UseSummary.IsOn,
                 Voice=Voice.SelectedIndex,Device=Device.SelectedIndex,Transcript=Transcript.Text,
                 Recognizer=languages[Recognizer.SelectedIndex],CloudVoice=CloudVoice.Text.Trim(),Volume=(int)Volume.Value };
             settingsStore.StoreKey("google-cloud",CloudKey.Password);
-            settingsStore.Save(prefs); ApplyTheme();Recolor();ShowPaths();CloseSettings(true);
+            settingsStore.Save(prefs); Localize();ApplyTheme();Recolor();ShowPaths();CloseSettings(true);
         }
         catch(Exception ex) { OptionStatus.Text=ex.Message; }
     }

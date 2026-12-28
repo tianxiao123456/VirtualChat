@@ -119,9 +119,9 @@ public sealed partial class MainWindow
         }
         newChat.Visibility=currentRoute is "chat" or "work"?Visibility.Visible:Visibility.Collapsed;
         historyPane.Visibility=currentRoute is "chat" or "work" ? Visibility.Visible:Visibility.Collapsed;
-        recent.Text=working ? "最近工作":"最近对话";
-        SearchBox.PlaceholderText=working ? "搜索工作对话":"搜索对话";
-        bankState.Text=Directory.Exists(Path.Combine(LocalSettings.Root,"Viridis-v1")) ? "本地声库就绪" : "安装声库";
+        recent.Text=L(working ? "最近工作":"最近对话");
+        SearchBox.PlaceholderText=L(working ? "搜索工作对话":"搜索对话");
+        bankState.Text=L(Directory.Exists(Path.Combine(LocalSettings.Root,"Viridis-v1")) ? "本地声库就绪" : "安装声库");
         partner.Text=working ? "工作":Character;
         toolGroup.Visibility=currentRoute is "call" or "extensions" ? Visibility.Collapsed : Visibility.Visible;
         UpdateRail();
@@ -188,13 +188,13 @@ public sealed partial class MainWindow
         var list = new StackPanel { Spacing=18, HorizontalAlignment=HorizontalAlignment.Center,
             Margin=new Thickness(0,18,0,18) };
         list.Children.Add(Mark(96));
-        var heading=Label(working?"今天，做点什么？":"今天，聊点什么？",30,true);
+        var heading=Label(L(working?"今天，做点什么？":"今天，聊点什么？"),30,true);
         heading.HorizontalAlignment=HorizontalAlignment.Center;
         list.Children.Add(heading);
         var row=Row(10);
         row.HorizontalAlignment=HorizontalAlignment.Center;
-        if (working) row.Children.Add(Pill("选择项目",ChooseFolder));
-        else if(string.IsNullOrWhiteSpace(config.Model)) row.Children.Add(Pill("配置陪聊 API",(_,_)=>OpenSettings("连接"),true));
+        if (working) row.Children.Add(Pill(L("选择项目"),ChooseFolder));
+        else if(string.IsNullOrWhiteSpace(config.Model)) row.Children.Add(Pill(L("配置陪聊 API"),(_,_)=>OpenSettings("连接"),true));
         else foreach(var text in new[]{"今天过得怎么样","聊聊窗边的植物"})
             row.Children.Add(Pill(text,(_,_)=>{Composer.Text=text;Composer.Focus(FocusState.Programmatic);}));
         list.Children.Add(row);

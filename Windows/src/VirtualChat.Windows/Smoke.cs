@@ -25,6 +25,18 @@ public sealed partial class MainWindow
             await Task.Delay(3200);
         }
         await Gallery("welcome");
+        Introduction(0);
+        await Task.Delay(150);
+        Check(guide!=null && stage==0,"intro welcome");
+        await Gallery("intro");
+        Introduction(1);Introduction(2);Introduction(3);Introduction(4);Introduction(5);
+        Check(guide==null && settingsStore.Options().Introduced,"intro finish");
+        foreach(var language in codes)
+        {
+            prefs=prefs with {Language=language};Localize();
+            Check(!string.IsNullOrEmpty(L("陪聊")) && (language.StartsWith("zh") || L("陪聊")!="陪聊"),"language "+language);
+        }
+        prefs=prefs with {Language="zh-Hans"};Localize();
         using(var dsp=new CaptureFilter())
         {
             float[] input=new float[3200];input[0]=.5f;
@@ -58,6 +70,11 @@ public sealed partial class MainWindow
                 "tts"=>!generateButton.IsEnabled && autoPlay.IsOn && PlayerBar.Visibility==Visibility.Collapsed,
                 _=>ExtensionPanel.Visibility==Visibility.Visible }),route);
         }
+        OpenStudio("call");
+        connected=true;Muted.IsChecked=true;CallState();FloatingCaption();
+        ShowPhrase("Test");await Task.Delay(160);
+        Check(bubbleWindow!=null && floatingText?.Text=="Test","floating caption");
+        EndCall();Check(bubbleWindow==null,"close floating caption");
         OpenStudio("tts");
         SpeechText.Text="Virtual Chat";
         autoPlay.IsOn=false;

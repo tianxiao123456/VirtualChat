@@ -35,6 +35,7 @@ public sealed partial class MainWindow
     }
     private void HandleShortcut(object sender,KeyRoutedEventArgs e)
     {
+        if(guide!=null)return;
         if(e.Key==VirtualKey.Escape)
         {
             if(settingsSheet.Visibility==Visibility.Visible) CloseSettings(false);

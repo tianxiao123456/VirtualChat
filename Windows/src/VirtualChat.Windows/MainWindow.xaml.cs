@@ -102,7 +102,7 @@ public sealed partial class MainWindow : Window
             WorkTools.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
             ChooseModel.IsEnabled = !working || RemoteWork;
             readRow.Visibility = !working && active == null ? Visibility.Visible : Visibility.Collapsed;
-            PageTitle.Text = working ? "工作区" : "会客室";
+            PageTitle.Text = L(working ? "工作区" : "会客室");
             Composer.PlaceholderText = RemoteWork ? "向工作模型提问…" : working ? "描述想完成的工作…" :  $"给{(Character=="小松绿"?"小绿":Character)}发消息…";
             string action = working && !RemoteWork ? "保存工作记录到本机" : "发送消息";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Send, action);
@@ -314,6 +314,7 @@ public sealed partial class MainWindow : Window
         }
         selectedSection=query switch { "" or "模型" => "连接", "记忆" => "长期记忆", "声音" => "声音与声库", _ => query };
         SettingsPanel.Visibility=settingsSheet.Visibility=Visibility.Visible;
+        Enter(settingsSheet,380,14);
         SettingsQuery.Text="";
         ApplyFilter("");
         SettingsPanel.ChangeView(null,0,null,true);

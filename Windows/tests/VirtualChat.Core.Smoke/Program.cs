@@ -150,6 +150,15 @@ try
     Reject(()=>Imports.Pdf(pdfPath),"PDF maximum 24 pages");
 }
 finally{File.Delete(pdfPath);}
+var gate=new SpeechGate();
+var loud=Enumerable.Repeat(.11f,320).ToArray();
+var silent=new float[320];
+var now=DateTimeOffset.UtcNow;
+for(int i=0;i<20;i++)if(gate.Accept(i<10?silent:loud,loud,now)!=null)throw new Exception();
+Utterance? words=null;
+for(int i=0;i<21;i++)words=gate.Accept(silent,silent,now);
+Check(words?.Dry.Length==words?.Clean.Length && words?.End==now.AddMilliseconds(-420),"duplex endpoint and paired frames");
+Check(SpeechGate.Echo("我在听。","是的，我在听！") && !SpeechGate.Echo("等一下","你今天好吗？"),"reject playback echo and accept interruption");
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {

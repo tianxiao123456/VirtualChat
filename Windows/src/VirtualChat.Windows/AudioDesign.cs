@@ -11,6 +11,7 @@ public sealed partial class MainWindow
 {
     private ComboBox studioVoice=null!;
     private ToggleSwitch autoPlay=null!;
+    private Button floatButton=null!;
     private Button generateButton=null!,interruptButton=null!;
     private Grid callInput=null!,libraryPanel=null!;
     private StackPanel idleCall=null!;
@@ -82,7 +83,9 @@ public sealed partial class MainWindow
         CallConnect.Click+=ToggleCall;
         Muted=new ToggleButton {Content="静音",CornerRadius=new CornerRadius(18)};Muted.Click+=ToggleMute;
         interruptButton=Pill("打断",Interrupt);
-        var tools=Row(18,Muted,CallConnect,interruptButton);tools.HorizontalAlignment=HorizontalAlignment.Center;
+        var tools=Row(18,Muted,CallConnect,interruptButton);
+        floatButton=Tool("\uE8A7","悬浮字幕",(_,_)=>{if(bubbleWindow!=null)bubbleWindow.Close();else FloatingCaption();});
+        tools.Children.Add(floatButton);tools.HorizontalAlignment=HorizontalAlignment.Center;
         Grid.SetRow(tools,2);CallPanel.Children.Add(tools);
         callInfo=Label("",12);callInfo.Foreground=quiet;callInfo.TextAlignment=TextAlignment.Center;
         callInfo.TextWrapping=TextWrapping.Wrap;callInfo.Margin=new Thickness(0,0,0,6);
@@ -109,7 +112,8 @@ public sealed partial class MainWindow
         callInfo.Text="本机语音识别 · 听写文本会发送给当前服务\n"+new Uri(config.BaseURL).Host+"  ·  "+
             (ApiPolicy.ValidModel(prefs.CallModel)?prefs.CallModel:ApiPolicy.ValidModel(config.Model)?config.Model:"未选择模型");
         idleCall.Visibility=callInfo.Visibility=connected?Visibility.Collapsed:Visibility.Visible;
-        Captions.Visibility=callInput.Visibility=Muted.Visibility=interruptButton.Visibility=Volume.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
+        floatButton.Visibility=Captions.Visibility=callInput.Visibility=Muted.Visibility=interruptButton.Visibility=Volume.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
+        if(Root.XamlRoot!=null)Enter(connected?Captions:idleCall,460);
         CallConnect.Content=Symbol(connected?"\uE778":"\uE717",28);
         CallConnect.Background=Ink(connected?0xdd4141:0x2eb663);
         AutomationProperties.SetName(CallConnect,connected?"挂断":"开始通话");

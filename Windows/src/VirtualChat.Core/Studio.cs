@@ -8,6 +8,13 @@ public sealed record Preferences
 {
     public string Persona { get; init; } = "你是受小松绿公开角色启发的非官方 AI 伙伴，不是真人。用自然、温和的中文聊天，不编造真人私事。";
     public string Memory { get; init; } = "";
+    public string Language {get;init;}="zh-Hans";
+    public bool Denoise {get;init;}=true;
+    public bool Recheck {get;init;}=true;
+    public bool Duplex {get;init;}=true;
+    public bool FloatCall {get;init;}
+    public bool ReduceMotion {get;init;}
+    public bool Introduced {get;init;}
     public bool AutoMemory { get; init; }=true;
     public Dictionary<Guid,int> ClearedThrough {get;init;}=[];
     public string[] RecallScopes {get;init;}=[];

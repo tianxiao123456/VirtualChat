@@ -13,7 +13,7 @@ namespace VirtualChat.Windows;
 public sealed partial class MainWindow
 {
     private readonly SpeechService speech = new();
-    private readonly DispatcherTimer playerTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly DispatcherTimer playerTimer = new() { Interval = TimeSpan.FromMilliseconds(70) };
     private MediaPlayer? player;
     private string? currentAudio;
     private bool automaticSeek;
@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         SettingsPanel.Visibility = ChatPanel.Visibility = Actions.Visibility = Visibility.Collapsed;
         StudioPanel.Visibility = Visibility.Visible;
         SelectPage(route);
-        PageTitle.Text = route switch { "call" => "语音通话", "extensions" => "扩展", "tts" => "语音工作室", _ => "音频库" };
+        PageTitle.Text = L(route switch { "call" => "语音通话", "extensions" => "扩展", "tts" => "语音工作室", _ => "音频库" });
         SpeechPanel.Visibility = route == "tts" ? Visibility.Visible : Visibility.Collapsed;
         CallPanel.Visibility = route == "call" ? Visibility.Visible : Visibility.Collapsed;
         libraryPanel.Visibility = route == "audio" ? Visibility.Visible : Visibility.Collapsed;
@@ -167,7 +167,8 @@ public sealed partial class MainWindow
     }
     private void UpdatePlayback(object? sender, object e)
     {
-        if (player?.Source == null || connected) return;
+        if(connected){TickPhrase();return;}
+        if (player?.Source == null) return;
         automaticSeek = true;
         Seek.Maximum = Math.Max(1,player.PlaybackSession.NaturalDuration.TotalSeconds);
         Seek.Value = player.PlaybackSession.Position.TotalSeconds;
@@ -227,10 +228,12 @@ public sealed partial class MainWindow
         CallState();
         Caption.Text = "已连接 · " + new Uri(config.BaseURL).Host;
         BeginTurn(null);
+        StartCapture();
+        if(prefs.FloatCall)FloatingCaption();
     }
     private void CancelTurn()
     {
-        turn?.Cancel();
+        FinishPhrase();turn?.Cancel();
         turn = null;
         CancelPlayback();
     }
@@ -238,6 +241,7 @@ public sealed partial class MainWindow
     {
         if (!connected) return;
         connected = false;
+        CaptureStop();bubbleWindow?.Close();lastPhrase="";echoUntil=default;
         CancelTurn();
         callHistory.Clear();
         Caption.Text = "通话已结束";
@@ -245,7 +249,7 @@ public sealed partial class MainWindow
         StudioStatus.Text = CallText.Text = "";
         speech.Unload();
     }
-    private void ToggleMute(object sender,RoutedEventArgs e) { if (connected) BeginTurn(null); }
+    private void ToggleMute(object sender,RoutedEventArgs e) { if (connected) {BeginTurn(null);StartCapture();} }
     private void Interrupt(object sender,RoutedEventArgs e) { if (connected) BeginTurn(null); }
     private void CallKey(object sender,KeyRoutedEventArgs e)
     {
@@ -259,9 +263,11 @@ public sealed partial class MainWindow
         CallText.Text = "";
         BeginTurn(text);
     }
-    private async void BeginTurn(string? text)
+    private async void BeginTurn(string? text,bool fromSpeech=false)
     {
         CancelTurn();
+        if(!fromSpeech)speechEndpoint=default;
+        measured=false;
         using var request = new CancellationTokenSource();
         turn = request;
         var ct = request.Token;
@@ -273,6 +279,7 @@ public sealed partial class MainWindow
                 {
                     if (Muted.IsChecked == true) { StudioStatus.Text = "麦克风已静音 · 可以打字"; return; }
                     StudioStatus.Text = "正在聆听…";
+                    if(prefs.Duplex)return;
                     text = await SpeechService.Listen(prefs.Recognizer,ct);
                     ct.ThrowIfCancellationRequested();
                     if (string.IsNullOrWhiteSpace(text)) { text = null; continue; }
@@ -293,8 +300,8 @@ public sealed partial class MainWindow
                             pipe.Token.ThrowIfCancellationRequested();
                             StudioStatus.Text="正在朗读…";
                             var file=await speech.Generate(part,prefs,CloudSecret,pipe.Token,true);
-                            try {await Play(file,pipe.Token);}
-                            finally {try {File.Delete(file);} catch(IOException){}}
+                            try {pipe.Token.ThrowIfCancellationRequested();ShowPhrase(part);await Play(file,pipe.Token);}
+                            finally {if(turn==request)FinishPhrase();try {File.Delete(file);} catch(IOException){}}
                         }
                     }
                     catch {pipe.Cancel(); throw;}
@@ -308,7 +315,7 @@ public sealed partial class MainWindow
                     {
                         pipe.Token.ThrowIfCancellationRequested();
                         answer.Append(chunk);
-                        Caption.Text = text + "\n\n" + answer;
+                        if(spoken.Length==0)Caption.Text = text + "\n\n" + answer;
                         Captions.ChangeView(null,Captions.ScrollableHeight,null,true);
                         foreach(var phrase in phrases.Push(chunk))queue.Writer.TryWrite(phrase);
                     }
@@ -337,7 +344,7 @@ public sealed partial class MainWindow
         catch (OperationCanceledException) { if (!ct.IsCancellationRequested) StudioStatus.Text = "请求超时，可输入文字继续。"; }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested) { Muted.IsChecked = true; StudioStatus.Text = $"已静音，可输入文字继续。{ex.Message}"; }
+            if (!ct.IsCancellationRequested) { CaptureStop();Muted.IsChecked = true; StudioStatus.Text = $"已静音，可输入文字继续。{ex.Message}"; }
         }
         finally { if (turn == request) turn = null; }
     }

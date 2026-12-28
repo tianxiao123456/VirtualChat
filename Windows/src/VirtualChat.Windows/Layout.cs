@@ -93,6 +93,7 @@ public sealed partial class MainWindow
     private Action? updateNavigation;
     private void SelectPage(string page)
     {
+        AnimatePage(page);
         currentRoute = page;
         updateNavigation?.Invoke();
     }
@@ -632,6 +633,7 @@ public sealed partial class MainWindow
         Recolor();
         ConfigureFrame(titleArea,top);
         BuildSettings(stackPanel12);
+        CaptureLabels(Root);
         this.Content = Root;
         Title = "VirtualChat";
 

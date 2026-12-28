@@ -14,6 +14,7 @@
   <ItemGroup>
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <Content Include="rvc.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Interface.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="System.Speech" Version="10.0.0" />
     <Content Include="voice_worker.py" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
