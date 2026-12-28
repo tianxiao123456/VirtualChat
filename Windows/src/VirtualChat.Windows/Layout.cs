@@ -87,6 +87,14 @@ public sealed partial class MainWindow
     private Slider Volume = null!;
     private TextBlock StudioStatus = null!;
 
+    private string currentRoute = "chat";
+    private Action? updateNavigation;
+    private void SelectPage(string page)
+    {
+        currentRoute = page;
+        updateNavigation?.Invoke();
+    }
+
     private static T? Resource<T>(string key) where T : class =>
         Application.Current.Resources.TryGetValue(key, out var value) ? value as T : null;
 
@@ -684,6 +692,45 @@ public sealed partial class MainWindow
         grid6.Children.Add(StudioPanel);
         Grid.SetColumn(grid6, 1);
         Root.Children.Add(grid6);
+        var routes = new[] { button1, button2, button3, button4, button5, button6 };
+        string[] icons = ["\uE8BD","\uE717","\uE821","\uEA86","\uE767","\uE8D6"];
+        for (int i = 0; i < routes.Length; i++)
+        {
+            var route = routes[i];
+            var label = (string)route.Content;
+            AutomationProperties.SetName(route, label);
+            route.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
+                Children = { new FontIcon { Glyph = icons[i], FontSize = 16 },
+                    new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } } };
+            route.Style = Resource<Style>("SubtleButtonStyle");
+        }
+        void Highlight()
+        {
+            foreach (var route in routes)
+            {
+                var selected = route.Tag?.ToString() == currentRoute;
+                route.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb((byte)(selected ? 54 : 0), 77, 158, 116));
+            }
+        }
+        updateNavigation = Highlight;
+        Root.ActualThemeChanged += (_,_) => Recolor();
+        void Recolor()
+        {
+            bool dark = Root.ActualTheme == ElementTheme.Dark;
+            Root.Background = new SolidColorBrush(dark ? global::Windows.UI.Color.FromArgb(255, 30, 33, 32)
+                                                       : global::Windows.UI.Color.FromArgb(255, 247, 249, 248));
+            Send.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 48, 120, 87));
+            Send.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
+        }
+        Recolor();
+        Root.SizeChanged += (_,args) =>
+        {
+            bool narrow = args.NewSize.Width < 850;
+            columnDefinition1.Width = new GridLength(narrow ? 194 : 245);
+            grid6.Padding = new Thickness(narrow ? 12 : 28,16,narrow ? 12 : 28,16);
+            textBlock1.FontSize = narrow ? 18 : 23;
+            button13.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        };
         this.Content = Root;
         Title = "VirtualChat";
 

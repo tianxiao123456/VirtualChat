@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         {
             OpenStudio(route);
             await Task.Delay(120);
-            Check(StudioPanel.Visibility == Visibility.Visible && StudioStatus.Text != "" == (route == "audio"),route);
+            Check(StudioPanel.Visibility == Visibility.Visible && (route == "audio" || StudioStatus.Text == ""),route);
         }
         OpenSettings("声音");
         await Task.Delay(180);

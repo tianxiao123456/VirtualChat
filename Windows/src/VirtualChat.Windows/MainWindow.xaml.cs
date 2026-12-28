@@ -95,6 +95,7 @@ public sealed partial class MainWindow : Window
             LeaveStudio();
             if (isWork) onlineWork ??= new(Path.Combine(LocalSettings.Root, "work-chats-v1.json"));
             working = isWork;
+            SelectPage(working ? "work" : "chat");
             ChatPanel.Visibility = Visibility.Visible;
             StudioPanel.Visibility = SettingsPanel.Visibility = Visibility.Collapsed;
             Actions.Visibility = Visibility.Visible;
@@ -296,6 +297,7 @@ public sealed partial class MainWindow : Window
         }
         ChatPanel.Visibility = StudioPanel.Visibility = Visibility.Collapsed;
         SettingsPanel.Visibility = Visibility.Visible;
+        SelectPage("settings");
         PageTitle.Text = "设置";
         SettingsQuery.Text = query;
         Summary.Text = chat == null ? "" : ConversationMemory.Latest(chat.Selected)?.Summary ?? "当前陪聊会话暂无摘要。";

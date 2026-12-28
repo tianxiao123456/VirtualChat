@@ -33,6 +33,7 @@ public sealed partial class MainWindow
         LeaveStudio();
         SettingsPanel.Visibility = ChatPanel.Visibility = Actions.Visibility = Visibility.Collapsed;
         StudioPanel.Visibility = Visibility.Visible;
+        SelectPage(route);
         PageTitle.Text = route switch { "call" => "语音通话", "extensions" => "扩展", "tts" => "文字转语音", _ => "音频库" };
         SpeechPanel.Visibility = route == "tts" ? Visibility.Visible : Visibility.Collapsed;
         CallPanel.Visibility = route == "call" ? Visibility.Visible : Visibility.Collapsed;

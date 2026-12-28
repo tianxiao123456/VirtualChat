@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         if (ApiKey == null) return;
         ApiKey.Password = "";
         Models.ItemsSource = null;
-        WorkModel.Text = CallModel.Text = "";
+        ModelId.Text = WorkModel.Text = CallModel.Text = "";
     }
     private void Preset(object sender, SelectionChangedEventArgs e)
     {

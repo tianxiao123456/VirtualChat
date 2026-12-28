@@ -3,6 +3,9 @@ using System.Text.Json;
 using VirtualChat.Core;
 
 var passes=0;
+Check(TextElements.Take("",28) == "" && TextElements.Tail("",28) == "", "empty draft quote");
+Check(TextElements.Tail("hello",0) == "" && TextElements.Take("hello",0) == "", "zero length text");
+Check(ReplyReference.Create(ChatMessage.Create("user","")).Excerpt == "", "attachment-only reference");
 Check(ComposerDraft.Matches(" api  KEY ", "API Key 密钥") && !ComposerDraft.Matches("模型", "外观"),"settings search");
 var draft = new ComposerDraft();
 Check(!draft.CanSubmit, "empty draft disabled");
