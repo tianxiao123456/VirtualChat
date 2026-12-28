@@ -147,7 +147,7 @@ public sealed partial class MainWindow : Window
         Messages.Children.Add(new Border {
             Child = body, Padding = new Thickness(14,10,14,10), CornerRadius = new CornerRadius(17), MaxWidth = 650,
             HorizontalAlignment = role == "user" ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]
+            Background = Resource<Brush>("CardBackgroundFillColorDefaultBrush")
         });
         return body;
     }
