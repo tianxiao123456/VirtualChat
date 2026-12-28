@@ -13,6 +13,7 @@ public sealed partial class MainWindow
     private ToggleSwitch autoPlay=null!;
     private Button floatButton=null!;
     private Button generateButton=null!,interruptButton=null!;
+    private Border captionCard=null!;
     private Grid callInput=null!,libraryPanel=null!;
     private StackPanel idleCall=null!;
     private TextBlock callTitle=null!,callInfo=null!,libraryCount=null!;
@@ -78,7 +79,10 @@ public sealed partial class MainWindow
         foreach(var item in new[]{callTitle,note,state}) {item.HorizontalAlignment=HorizontalAlignment.Center;idleCall.Children.Add(item);}
         Grid.SetRow(idleCall,1);CallPanel.Children.Add(idleCall);
         Caption=new TextBlock { TextAlignment=TextAlignment.Center,FontSize=22,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true,VerticalAlignment=VerticalAlignment.Center };
-        Captions=new ScrollViewer { Content=Caption };Grid.SetRow(Captions,1);CallPanel.Children.Add(Captions);
+        Captions=new ScrollViewer { Content=Caption,MaxHeight=265,VerticalContentAlignment=VerticalAlignment.Center };
+        captionCard=Card(Captions,28,24);captionCard.VerticalAlignment=VerticalAlignment.Center;
+        captionCard.HorizontalAlignment=HorizontalAlignment.Center;captionCard.MinWidth=182;captionCard.MaxWidth=550;
+        Grid.SetRow(captionCard,1);CallPanel.Children.Add(captionCard);
         CallConnect=new Button { Width=72,Height=72,CornerRadius=new CornerRadius(36),BorderThickness=new Thickness(0),Foreground=Ink(0xffffff) };
         CallConnect.Click+=ToggleCall;
         Muted=new ToggleButton {Content="静音",CornerRadius=new CornerRadius(18)};Muted.Click+=ToggleMute;
@@ -112,7 +116,7 @@ public sealed partial class MainWindow
         callInfo.Text="本机语音识别 · 听写文本会发送给当前服务\n"+new Uri(config.BaseURL).Host+"  ·  "+
             (ApiPolicy.ValidModel(prefs.CallModel)?prefs.CallModel:ApiPolicy.ValidModel(config.Model)?config.Model:"未选择模型");
         idleCall.Visibility=callInfo.Visibility=connected?Visibility.Collapsed:Visibility.Visible;
-        floatButton.Visibility=Captions.Visibility=callInput.Visibility=Muted.Visibility=interruptButton.Visibility=Volume.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
+        captionCard.Visibility=floatButton.Visibility=Captions.Visibility=callInput.Visibility=Muted.Visibility=interruptButton.Visibility=Volume.Visibility=connected?Visibility.Visible:Visibility.Collapsed;
         if(Root.XamlRoot!=null)Enter(connected?Captions:idleCall,460);
         CallConnect.Content=Symbol(connected?"\uE778":"\uE717",28);
         CallConnect.Background=Ink(connected?0xdd4141:0x2eb663);

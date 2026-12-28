@@ -179,6 +179,23 @@ using(var req=GoogleVoice.Request("hello",new Preferences{Voice=4,CloudProject="
 var raw=JsonSerializer.SerializeToElement(new {steps=new[]{new {type="model_output",content=new[]{new {type="audio",mime_type="audio/pcm;rate=24000",data="AQIDBA=="}}}}});
 Check(GoogleVoice.Audio(raw,true).Length==48,"Gemini PCM WAV header");
 Reject(()=>GoogleVoice.Audio(JsonSerializer.SerializeToElement(new{status="failed"}),true),"reject incomplete TTS");
+var ding=Plugin.Catalog.Single(p=>p.Name=="钉钉").Resolve("https://mcp-gw.dingtalk.com/server/test-id?key=demo%2B1","");
+Check(!ding.Plugin.Endpoint.Contains("demo") && ding.Key=="demo+1","DingTalk secret excluded from saved endpoint");
+using(var request=new HttpRequestMessage(HttpMethod.Post,ding.Plugin.Address))
+{
+    ding.Plugin.Authorize(request,ding.Key);
+    Check(request.Headers.Authorization==null && request.RequestUri!.Query=="?key=demo%2B1","encode query token only for matching plugin");
+}
+var email=Plugin.Catalog.Single(p=>p.Name=="Outlook Email");
+Check(email.Resolve(Guid.NewGuid().ToString(),"fake").Plugin.Address.AbsoluteUri.Contains("mcp_MailTools"),"Microsoft 365 tenant");
+Reject(()=>email.Resolve("invalid",""),"reject invalid Microsoft tenant");
+foreach(string name in new[]{"高德地图","百度地图","腾讯文档"})
+{
+    var integration=Plugin.Catalog.Single(p=>p.Name==name);
+    using var request=new HttpRequestMessage(HttpMethod.Post,integration.Address);
+    integration.Authorize(request,"fixture");
+    Check(name=="腾讯文档"?request.Headers.GetValues("Authorization").Single()=="fixture":request.RequestUri!.Query==(name=="高德地图"?"?key=fixture":"?ak=fixture"),"provider auth "+name);
+}
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {

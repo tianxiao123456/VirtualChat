@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         pluginRows.Children.Clear();
         var all=installedOnly?prefs.Plugins:Plugin.Catalog;
         foreach(var group in all.Where(p=>ComposerDraft.Matches(pluginSearch.Text,p.Name+" "+p.Address.Host))
-                    .GroupBy(p=>installedOnly?"已添加":p.Address.Host.EndsWith(".cn")?"国内":"国际"))
+                    .GroupBy(p=>installedOnly?"已添加":p.Name is "飞书" or "钉钉" or "腾讯文档" or "高德地图" or "百度地图"?"国内":"国际"))
         {
             pluginRows.Children.Add(Label(group.Key,13,true));
             foreach(var item in group)
@@ -71,16 +71,20 @@ public sealed partial class MainWindow
             var saved=item!=null && prefs.Plugins.Any(p=>p.Scope==item.Scope);
             var name=new TextBox {Header="名称",Text=item?.Name??"",IsReadOnly=item!=null};
             var address=new TextBox {Header="HTTPS 服务地址",Text=item?.Endpoint??"",IsReadOnly=item!=null,TextWrapping=TextWrapping.Wrap};
-            var key=new PasswordBox {Header="Bearer 令牌 · 留空保留原值"};
-            var ui=new StackPanel {Spacing=8,Children={name,address,key, new TextBlock {Text="只使用可信服务。连接时会将令牌发送给上面的地址。",TextWrapping=TextWrapping.Wrap}}};
+            var key=new PasswordBox {Header=item?.Name switch {"高德地图"=>"高德 MCP Key","百度地图"=>"百度 AK","腾讯文档"=>"腾讯文档 Token","钉钉" when !saved=>"钉钉完整 MCP 地址（含 key）",_=>"Token · 留空保留原值"}};
+            var tenant=new TextBox {Header="Microsoft Entra 租户 UUID",Visibility=item?.Endpoint.Contains("/TENANT/")==true?Visibility.Visible:Visibility.Collapsed};
+            var ui=new StackPanel {Spacing=8,Children={name,address,tenant,key, new TextBlock {Text="只使用可信服务。连接时会将令牌发送给上面的地址。",TextWrapping=TextWrapping.Wrap}}};
             var dialog=new ContentDialog { XamlRoot=Root.XamlRoot,Title="配置插件",Content=ui,PrimaryButtonText="保存",CloseButtonText="取消",SecondaryButtonText=saved?"移除":"" };
             var result=await dialog.ShowAsync();
             if(result==ContentDialogResult.None)return;
             var p=new Plugin(name.Text.Trim(),address.Text.Trim());
+            var resolved=p.Resolve(item?.Name=="钉钉"?key.Password:tenant.Text,key.Password);
+            p=resolved.Plugin;
             var remaining=prefs.Plugins.Where(v=>v.Scope!=p.Scope).ToArray();
             if(result==ContentDialogResult.Primary)
             {
-                settingsStore.StoreKey(p.Scope,key.Password);remaining=[..remaining,p];
+                if(remaining.Any(x=>x.Name==p.Name))throw new InvalidDataException("同名插件已经存在。");
+                settingsStore.StoreKey(p.Scope,resolved.Key);remaining=[..remaining,p];
             }
             else settingsStore.RemovePluginKey(p);
             prefs=prefs with {Plugins=remaining};Persist();RefreshPlugins();

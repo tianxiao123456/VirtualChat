@@ -58,6 +58,7 @@ public sealed partial class MainWindow
         var b = new Button { Content=text,FontSize=13,CornerRadius=new CornerRadius(18), MinHeight=28,
             Padding=new Thickness(14,5,14,5), Background=primary ? accent : hover, BorderBrush=line };
         if(primary) b.Foreground=Ink(0x102119);
+        b.PointerEntered+=(_,_)=>Hover(b,.82);b.PointerExited+=(_,_)=>Hover(b,1);
         b.Click += handler;
         return b;
     }

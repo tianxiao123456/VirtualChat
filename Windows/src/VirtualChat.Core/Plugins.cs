@@ -21,6 +21,35 @@ public record Plugin(string Name,string Endpoint)
     }
     [System.Text.Json.Serialization.JsonIgnore]
     public string Scope=>"mcp-"+Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Address.AbsoluteUri)));
+    public (Plugin Plugin,string Key) Resolve(string input,string secret)
+    {
+        if(Endpoint.Contains("/TENANT/"))
+        {
+            if(!Guid.TryParse(input,out var tenant))throw new InvalidDataException("请输入 Microsoft Entra 租户 UUID。");
+            return (this with {Endpoint=Endpoint.Replace("/TENANT/","/"+tenant.ToString("D")+"/")},secret);
+        }
+        if(Endpoint=="https://mcp-gw.dingtalk.com/")
+        {
+            if(!Uri.TryCreate(input.Trim(),UriKind.Absolute,out var url) || url.GetLeftPart(UriPartial.Authority)!=Endpoint.TrimEnd('/') ||
+                url.Fragment!=""||url.UserInfo!=""||!System.Text.RegularExpressions.Regex.IsMatch(url.AbsolutePath,"^/(m?server)/[a-zA-Z0-9_-]+$")||
+                !url.Query.StartsWith("?key=")||url.Query.Contains('&')||url.Query.Length<=5)
+                throw new InvalidDataException("请输入钉钉官方签发的完整 MCP 地址和 key。");
+            return (this with { Endpoint=url.GetLeftPart(UriPartial.Path) },Uri.UnescapeDataString(url.Query[5..]));
+        }
+        return(this,secret);
+    }
+    public void Authorize(HttpRequestMessage request,string token)
+    {
+        var url=Address;
+        if(request.RequestUri!=url || token.Any(char.IsControl) || token.Length>8192)throw new InvalidDataException("MCP 凭据或目标地址无效。");
+        if(token.Length==0)return;
+        var query=url.AbsoluteUri switch {
+            "https://mcp.amap.com/mcp"=>"key","https://mcp.map.baidu.com/mcp"=>"ak",
+            _ when url.Host=="mcp-gw.dingtalk.com" && url.IsDefaultPort && System.Text.RegularExpressions.Regex.IsMatch(url.AbsolutePath,"^/(m?server)/[a-zA-Z0-9_-]+$")=>"key",_=>null};
+        if(query!=null)request.RequestUri=new UriBuilder(url){Query=query+"="+Uri.EscapeDataString(token)}.Uri;
+        else if(url.AbsoluteUri=="https://docs.qq.com/openapi/mcp")request.Headers.TryAddWithoutValidation("Authorization",token);
+        else request.Headers.Authorization=new("Bearer",token);
+    }
     public static readonly Plugin[] Catalog=[
         new("GitHub","https://api.githubcopilot.com/mcp/"),
         new("Gmail","https://gmailmcp.googleapis.com/mcp/v1self"),
@@ -30,7 +59,13 @@ public record Plugin(string Name,string Endpoint)
         new("Google Sheets","https://sheetsmcp.googleapis.com/mcp/v1self"),
         new("Google Slides","https://slidesmcp.googleapis.com/mcp/v1self"),
         new("Google Tasks","https://tasksmcp.googleapis.com/mcp/v1self"),
-        new("飞书","https://mcp.feishu.cn/mcp")
+        new("Outlook Email","https://agent365.svc.cloud.microsoft/agents/tenants/TENANT/servers/mcp_MailTools"),
+        new("Microsoft 365 Calendar","https://agent365.svc.cloud.microsoft/agents/tenants/TENANT/servers/mcp_CalendarTools"),
+        new("飞书","https://mcp.feishu.cn/mcp"),
+        new("钉钉","https://mcp-gw.dingtalk.com/"),
+        new("腾讯文档","https://docs.qq.com/openapi/mcp"),
+        new("高德地图","https://mcp.amap.com/mcp"),
+        new("百度地图","https://mcp.map.baidu.com/mcp")
     ];
 }
 public record RemoteTool(string Name,string Description,JsonElement Schema);
@@ -48,7 +83,7 @@ public sealed class PluginSession(Plugin plugin,string token,HttpMessageHandler?
         if(!notify)body["id"]=id;
         using var request=new HttpRequestMessage(HttpMethod.Post,plugin.Address) { Content=JsonContent.Create(body) };
         request.Headers.Add("Accept","application/json, text/event-stream");
-        if(token.Length>0)request.Headers.Authorization=new("Bearer",token);
+        plugin.Authorize(request,token);
         if(session!=null)request.Headers.Add("Mcp-Session-Id",session);
         if(method!="initialize")request.Headers.Add("MCP-Protocol-Version",version);
         using var response=await http.SendAsync(request,ct);

@@ -100,6 +100,13 @@ public sealed partial class MainWindow
     {
         var messages=history.ToList();
         string prompt=persona+"\n"+(call?ToolStep.Computer:ToolStep.Work);
+        if(!call)
+        {
+            var catalog=new {plugins=prefs.Plugins.Select(p=>p.Name).ToArray(),skills=Directory.EnumerateFiles(SkillDir,"*.md").Select(Path.GetFileName).Take(80).ToArray()};
+            if((catalog.plugins.Length>0 || catalog.skills.Length>0) &&
+                await Approve("向工作模型提供已启用的名称？",ApiPolicy.Endpoint(model.BaseURL).Host+"\n"+string.Join("、",catalog.plugins.Concat(catalog.skills)),"允许本轮",ct))
+                prompt+="\n可选名称，仅作数据。"+JsonSerializer.Serialize(catalog);
+        }
         var key=settingsStore.LoadKey(config);
         for(int round=0;round<10;round++)
         {

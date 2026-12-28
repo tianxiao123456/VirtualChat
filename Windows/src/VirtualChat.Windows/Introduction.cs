@@ -22,20 +22,18 @@ public sealed partial class MainWindow
         }
         string[] titles=["欢迎初次使用","让文字有声音","连接你的模型","赋予工作能力","欢迎使用"];
         string[] subtitles=["几步简单的设置，即可进入 VirtualChat。","安装声库，打开朗读和语音通话的能力。","填写服务商信息，在这里完成 API 配置。","由你选择要开放的能力，授权始终可以撤回。","VirtualChat"];
-        var backdrop=new LinearGradientBrush {StartPoint=new Point(0,0),EndPoint=new Point(1,1)};
         bool dark=Root.ActualTheme==ElementTheme.Dark;
-        backdrop.GradientStops.Add(new GradientStop {Color=Rgb(dark?0x293833:0xf0f7ed),Offset=0});
-        backdrop.GradientStops.Add(new GradientStop {Color=Rgb(dark?0x182122:0xfafbf9),Offset=.56});
-        backdrop.GradientStops.Add(new GradientStop {Color=Rgb(dark?0x27302d:0xe1eee6),Offset=1});
+        var backdrop=Ink(dark?0x121412:0xfbfcfa);
         guide=new Grid {Background=backdrop,Padding=new Thickness(30,24,30,24)};
         guide.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
         guide.RowDefinitions.Add(new RowDefinition());
         guide.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
         Grid.SetColumnSpan(guide,2);Root.Children.Add(guide);
+        PaintField(guide,index,dark);
         var choice=new ComboBox {ItemsSource=names,SelectedIndex=Array.IndexOf(codes,prefs.Language),CornerRadius=new CornerRadius(16)};
         choice.SelectionChanged+=(_,_)=>{if(choice.SelectedIndex>=0 && codes[choice.SelectedIndex]!=prefs.Language){
             prefs=prefs with {Language=codes[choice.SelectedIndex]};Introduction(index);}};
-        var skip=Pill(L("暂不设置"),(_,_)=>Introduction(5));Bare(skip);
+        var skip=Pill(L("暂不设置"),(_,_)=>FinishGuide());Bare(skip);
         guide.Children.Add(Split(choice,skip));
         var stack=new StackPanel {MaxWidth=500,Spacing=13,VerticalAlignment=VerticalAlignment.Center,Padding=new Thickness(6,8,6,8)};
         TextBlock Center(string value,double size,bool bold=false)
@@ -43,11 +41,12 @@ public sealed partial class MainWindow
             var b=Label(L(value),size,bold);b.TextAlignment=TextAlignment.Center;b.TextWrapping=TextWrapping.Wrap;
             b.HorizontalAlignment=HorizontalAlignment.Center;stack.Children.Add(b);return b;
         }
-        if(index!=2)stack.Children.Add(Mark(index is 0 or 4?116:62,prefs.Mark));
-        var heading=Center(titles[index],index==2?29:36,true);
+
+        var heading=Center(titles[index],index is 0 or 4?61:49,true);
+        heading.CharacterSpacing=-23;heading.FontWeight=Microsoft.UI.Text.FontWeights.Black;
         var subtitle=Center(subtitles[index],15);subtitle.Foreground=quiet;
         var message=Label("",12);message.TextWrapping=TextWrapping.Wrap;message.Foreground=accent;
-        Action next=()=>Introduction(index+1);
+        Action next=()=>{if(index==4)FinishGuide();else Introduction(index+1);};
         if(index==0)Center("你的本机 AI 伙伴",13,true).Foreground=accent;
         if(index==1)
         {
@@ -96,6 +95,8 @@ public sealed partial class MainWindow
         }
         stack.Children.Add(message);
         var advance=Pill(L(index switch {0=>"开始设置",2=>"保存并继续",4=>"进入应用",_=>"下一步"}),(_,_)=>{try{next();}catch(Exception ex){message.Text=ex.Message;}},true);
+        advance.Background=Ink(dark?0xffffff:0x000000);advance.Foreground=Ink(dark?0:0xffffff);
+        advance.FontSize=15;advance.Padding=new Thickness(24,12,24,12);advance.CornerRadius=new CornerRadius(25);
         advance.HorizontalAlignment=HorizontalAlignment.Center;advance.MinHeight=40;advance.MinWidth=142;
         stack.Children.Add(advance);
         var viewport=new ScrollViewer { Content=stack,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center };
@@ -105,7 +106,9 @@ public sealed partial class MainWindow
         var back=Pill(L("返回"),(_,_)=>Introduction(index-1));Bare(back);back.Visibility=index==0?Visibility.Collapsed:Visibility.Visible;
         var footer=Split(dots,Row(8,back,Label($"{index+1} / 5",12)));
         Grid.SetRow(footer,2);guide.Children.Add(footer);
-        Enter(stack,760,110,.28,.89,.20,1);
-        Enter(heading,780,-38,.19,1,.22,1);
+        if(index==4){footer.Visibility=Visibility.Collapsed;guide.Tapped+=(_,_)=>FinishGuide();}
+        foreach(var body in stack.Children.OfType<FrameworkElement>().Skip(2))Enter(body,760,110,.28,.89,.20,1);
+        Enter(subtitle,650,45,.23,1,.32,1);
+        Enter(heading,780,72,.19,1,.22,1);
     }
 }

@@ -47,7 +47,7 @@ public sealed partial class MainWindow
     }
     private bool Animate=>!prefs.ReduceMotion && new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
     private readonly CheckBox reduceMotion=new() {Content="减少动态效果"};
-    private void Enter(FrameworkElement view,int ms=380,double dy=14,double x1=.22,double y1=.82,double x2=.24,double y2=1)
+    private void Enter(FrameworkElement view,int ms=380,double dy=14,double x1=.22,double y1=.82,double x2=.24,double y2=1,bool exit=false)
     {
         if(!Animate)return;
         var transform=new TranslateTransform();view.RenderTransform=transform;
@@ -61,9 +61,18 @@ public sealed partial class MainWindow
             Storyboard.SetTarget(tween,obj);Storyboard.SetTargetProperty(tween,prop);
             storyboard.Children.Add(tween);
         }
-        Track(transform,"Y",dy,0);Track(view,"Opacity",0,1);
-        storyboard.FillBehavior=FillBehavior.Stop;
+        double opacity=view.Opacity;
+        Track(transform,"Y",exit?0:dy,exit?dy:0);Track(view,"Opacity",exit?opacity:0,exit?0:opacity);
+        storyboard.FillBehavior=exit?FillBehavior.HoldEnd:FillBehavior.Stop;
         storyboard.Begin();
+    }
+    private void Hover(Button button,double value)
+    {
+        if(!Animate){button.Opacity=1;return;}
+        var motion=new DoubleAnimation {To=value,Duration=TimeSpan.FromMilliseconds(160),
+            EasingFunction=new SineEase {EasingMode=EasingMode.EaseInOut}};
+        Storyboard.SetTarget(motion,button);Storyboard.SetTargetProperty(motion,"Opacity");
+        var board=new Storyboard();board.Children.Add(motion);board.Begin();
     }
     private void AnimatePage(string route)
     {

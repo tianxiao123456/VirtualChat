@@ -44,7 +44,7 @@ internal sealed class SelectedWindow
         {
             var info=node.Current;
             if(info.IsPassword || info.ProcessId!=target!.Pid)continue;
-            if(!info.IsOffscreen && info.IsEnabled && !string.IsNullOrWhiteSpace(info.Name))
+            if(!info.IsOffscreen && info.IsEnabled && !string.IsNullOrWhiteSpace(info.Name) && (info.ControlType==ControlType.Edit || info.ControlType==ControlType.Button || info.ControlType==ControlType.MenuItem || info.ControlType==ControlType.Hyperlink))
             {
                 string id=Guid.NewGuid().ToString("N")[..10];controls[id]=node;
                 result.AppendLine($"{id} {info.LocalizedControlType} {TextElements.Take(info.Name,100)}");
