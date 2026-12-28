@@ -68,6 +68,27 @@ using(var api=new StreamingChat(new FixtureHandler())){var output=new List<strin
     }
     finally { folder.Delete(true); }
 }
+var longText = string.Concat(Enumerable.Repeat("今天的天气。🌱你好！", 200));
+var blocks = Studio.Segments(longText, 17).ToArray();
+Check(string.Concat(blocks) == longText && blocks.All(x=>x.Length <= 17 && !char.IsHighSurrogate(x[^1])), "speech boundaries preserve Unicode");
+Check(Studio.Export(ac,false).Contains("fixture.txt") && !Studio.Export(ac,true).Contains("fixture body"), "exports omit attachment bytes");
+var opt = new Preferences { Theme = 3 };
+Check(opt.ThemeAt(7)==1 && opt.ThemeAt(18)==2 && opt.ThemeAt(1)==2, "scheduled appearance");
+var quoted = new ComposerDraft { Text = "Answer", Quote = reply };
+quoted.AddSnapshot(attach);
+Check(quoted.Message().ReplyTo == reply && quoted.Message().Attachments[0].Text == "fixture body", "preview snapshot and quote");
+Reject(()=>quoted.AddJpeg("bad.jpg",[1,2,3]), "reject invalid JPEG");
+Check(quoted.Files.Count==1, "invalid image leaves draft intact");
+var bogus = Path.GetTempFileName();
+try { Reject(()=>Studio.InstallVoice(bogus,Path.GetTempPath(),CancellationToken.None).GetAwaiter().GetResult(),"reject wrong voice archive"); }
+finally { File.Delete(bogus); }
+using(var workApi = new StreamingChat(new FixtureHandler()))
+{
+    UsageReport? report = null;
+    workApi.UsageReported += r => report = r;
+    await foreach(var piece in workApi.Reply(new("https://example.com/v1","stub"),"",[ChatMessage.Create("user","hello")],"test",work:true)) {}
+    Check(report?.Feature == "工作","separate work usage");
+}
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {

@@ -1,0 +1,83 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace VirtualChat.Core;
+
+public sealed record Preferences
+{
+    public string Persona { get; init; } = "你是 VirtualChat 的虚拟 AI 伙伴，使用自然、友好的语言，不冒充真人。";
+    public string Memory { get; init; } = "";
+    public bool Summary { get; init; } = true;
+    public string WorkModel { get; init; } = "";
+    public string CallModel { get; init; } = "";
+    public int Theme { get; init; }
+    public bool ReadReplies { get; init; }
+    public int Voice { get; init; }
+    public int Device { get; init; }
+    public string Runtime { get; init; } = "";
+    public string Reference { get; init; } = "";
+    public string Transcript { get; init; } = "";
+    public string Checkpoint { get; init; } = "";
+    public string Weights { get; init; } = "";
+    public string CloudVoice { get; init; } = "zh-CN-Standard-A";
+    public int Volume { get; init; } = 85;
+    public string Recognizer { get; init; } = "";
+    public string Background { get; init; } = "";
+    public int ThemeAt(int hour) => Theme == 3 ? hour is >= 7 and < 18 ? 1 : 2 : Theme;
+}
+
+public static class Studio
+{
+    public static string Export(SavedConversation c, bool json)
+    {
+        var rows = c.Messages.Select(m => new { m.Role, m.Content, Files = m.Attachments.Select(a => a.DisplayName).ToArray() });
+        return json ? System.Text.Json.JsonSerializer.Serialize(new { c.Title, Messages = rows },
+            new System.Text.Json.JsonSerializerOptions { WriteIndented = true })
+            : "# " + c.Title + "\n\n" + string.Join("\n\n", rows.Select(m =>
+                "## " + (m.Role == "user" ? "我" : "VirtualChat") + "\n\n" + m.Content +
+                (m.Files.Length == 0 ? "" : "\n\n附件 · " + string.Join(", ", m.Files))));
+    }
+
+    public static IEnumerable<string> Segments(string text, int max = 400)
+    {
+        if (max < 2) throw new ArgumentOutOfRangeException(nameof(max));
+        var block = new StringBuilder();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var s = rune.ToString();
+            if (block.Length + s.Length > max) { yield return block.ToString(); block.Clear(); }
+            block.Append(s);
+            if (block.Length > max / 2 && "。！？；\n.!?".Contains(s))
+            { yield return block.ToString(); block.Clear(); }
+        }
+        if (block.Length > 0) yield return block.ToString();
+    }
+
+    public static async Task InstallVoice(string archive, string root, CancellationToken cancel)
+    {
+        const string digest = "DFBF2152CF394A0ABA041AF09B65F8565AC6F4EBD6E59F6F285E2AE93F7B763D";
+        string[] files = ["GPT_weights_v2/viridis-e4.ckpt", "SoVITS_weights_v2/viridis_e4_s688.pth",
+                          "GPT_weights_v2/viridis-e6.ckpt", "SoVITS_weights_v2/viridis_e6_s1032.pth"];
+        await using var input = File.OpenRead(archive);
+        if (input.Length != 445186381 || Convert.ToHexString(await SHA256.HashDataAsync(input, cancel)) != digest)
+            throw new InvalidDataException("声库 ZIP 校验失败，请选择原始 e4/e6 压缩包。");
+        input.Position = 0;
+        using var zip = new ZipArchive(input, ZipArchiveMode.Read);
+        var temp = Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N")));
+        try
+        {
+            foreach (var path in files)
+            {
+                var entry = zip.GetEntry(path) ?? throw new InvalidDataException("声库缺少文件");
+                var target = Path.Combine(temp.FullName, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                await using var src = entry.Open();
+                await using var dst = File.Create(target);
+                await src.CopyToAsync(dst, cancel);
+            }
+            Directory.Move(temp.FullName, Path.Combine(root, "Viridis-v1"));
+        }
+        finally { if (Directory.Exists(temp.FullName)) temp.Delete(true); }
+    }
+}
