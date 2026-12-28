@@ -12,11 +12,13 @@ public sealed record Preferences
     public string WorkModel { get; init; } = "";
     public string CallModel { get; init; } = "";
     public int Theme { get; init; } = 2;
+    public string[] Shortcuts {get;init;}=["Ctrl+Enter","Ctrl+N","Ctrl+,","Ctrl+Shift+M","Ctrl+.","Ctrl+Shift+O","Ctrl+Shift+B","Ctrl+Alt+L","Ctrl+Alt+M"];
     public string Name { get; init; } = "小松绿";
     public bool Fill { get; init; }
     public double Opacity { get; init; } = .17;
     public int Mark { get; init; }
     public int? Tint { get; init; }
+    public Plugin[] Plugins { get; init; } = [];
     public string[] Favorites { get; init; } = [];
     public bool AutoPlay { get; init; } = true;
     public bool NightMute { get; init; }

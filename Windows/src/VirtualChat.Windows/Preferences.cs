@@ -34,28 +34,7 @@ public sealed partial class MainWindow
         ApplyTheme();
         usageTimer.Tick += (_,_) => ApplyTheme();
         playerTimer.Tick += UpdatePlayback;
-        Root.KeyDown += (_,e) =>
-        {
-            if (e.Key==global::Windows.System.VirtualKey.Escape)
-            {
-                if (settingsSheet.Visibility==Visibility.Visible) CloseSettings(false);
-                else if (connected) EndCall(); else Stop(this,e);
-                e.Handled=true;
-                return;
-            }
-            if (!Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Control)
-                .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
-            if(settingsSheet.Visibility==Visibility.Visible && e.Key!=global::Windows.System.VirtualKey.F) return;
-            switch (e.Key)
-            {
-                case global::Windows.System.VirtualKey.Enter when ChatPanel.Visibility == Visibility.Visible: SendMessage(this,e); break;
-                case (global::Windows.System.VirtualKey)188: OpenSettings(""); break;
-                case global::Windows.System.VirtualKey.N: NewConversation(this,e); break;
-                case global::Windows.System.VirtualKey.F: (SettingsPanel.Visibility == Visibility.Visible ? SettingsQuery : SearchBox).Focus(FocusState.Keyboard); break;
-                default: return;
-            }
-            e.Handled = true;
-        };
+        Root.PreviewKeyDown+=HandleShortcut;
         ready = true;
     }
     private void ListProfiles()

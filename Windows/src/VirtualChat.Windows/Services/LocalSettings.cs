@@ -27,6 +27,7 @@ public sealed class LocalSettings
         try { return Encoding.UTF8.GetString(bytes); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
+    public void RemovePluginKey(Plugin p)=>File.Delete(CredentialPath(p.Scope));
     public void StoreKey(string scope, string newKey)
     {
         if (newKey.Length == 0) return;

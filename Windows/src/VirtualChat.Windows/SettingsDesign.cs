@@ -35,6 +35,23 @@ public sealed partial class MainWindow
             var header=Label(title,11,true);header.Foreground=quiet;header.Margin=new Thickness(9,12,0,3);
             nav.Children.Add(header);
         }
+        void StyleFields(Panel panel)
+        {
+            foreach(var child in panel.Children)
+            {
+                if(child is Panel nested)StyleFields(nested);
+                else if(child is Button b && b.Content is string)
+                {
+                    b.CornerRadius=new CornerRadius(15);b.Background=hover;b.BorderBrush=line;
+                    b.FontSize=13;b.Padding=new Thickness(12,5,12,5);
+                }
+                else if(child is Control field && field is TextBox or PasswordBox or ComboBox)
+                {
+                    field.CornerRadius=new CornerRadius(10);field.BorderThickness=new Thickness(1);
+                    field.BorderBrush=line;field.Background=hover;field.FontSize=13;
+                }
+            }
+        }
         void Add(string title,string glyph,string terms, StackPanel body)
         {
             var b=new Button { Content=Row(9,Symbol(glyph,15),Label(title,13,true)),Height=30,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left };
@@ -44,6 +61,8 @@ public sealed partial class MainWindow
             nav.Children.Add(b);
             body.Padding=new Thickness(14);body.Background=hover;body.CornerRadius=new CornerRadius(13);
             body.Spacing=11;body.Visibility=Visibility.Collapsed;
+            if(body.Children.Count>0 && body.Children[0] is TextBlock {FontSize:18})body.Children.RemoveAt(0);
+            StyleFields(body);
             forms.Children.Add(body);
         }
         StackPanel Fields(params UIElement[] fields)
@@ -76,6 +95,11 @@ public sealed partial class MainWindow
         AppearanceGroup.Children.Insert(4,Label("界面图标",14,true));
         AppearanceGroup.Children.Insert(5,marksGrid);
         AppearanceGroup.Children.Add(fillImage);AppearanceGroup.Children.Add(opacityBar);
+        foreach(var image in new[]{"official-standing.png","casual-portrait.png"})
+        {
+            var path=Path.Combine(AppContext.BaseDirectory,"Personal",image);
+            if(File.Exists(path))AppearanceGroup.Children.Add(Pill(image.StartsWith("official")?"全身立绘":"便服半身",(_,_)=>{prefs=prefs with {Background=path};ShowPaths();}));
+        }
         Add("外观","\uE790","日夜模式 浅色 深色 时区 主题 背景 图标",AppearanceGroup);
         var colors=Row(9);
         foreach(int color in new[]{0xa6ca94,0x5db8b0,0x81aaff,0xd6a0ef,0xf09293,0xe6bc79})
@@ -84,7 +108,7 @@ public sealed partial class MainWindow
             b.Click+=(_,_)=>tintBox.Text=$"#{color:X6}";colors.Children.Add(b);
         }
         Add("界面色调","\uE2B1","颜色 自定义",Fields(colors,tintBox,Pill("恢复默认",(_,_)=>tintBox.Text="")));
-        Add("快捷键","\uE765","键盘 操作",Fields(Label("Ctrl + N      新建对话"),Label("Ctrl + Enter      发送消息"),Label("Ctrl + F      搜索"),Label("Ctrl + ,      打开设置"),Label("Esc      关闭设置 / 停止")));
+        Add("快捷键","\uE765","键盘 操作",ShortcutEditor());
         Group("陪聊");
         MemoryGroup.Children.Remove(Persona);
         Add("人设","\uE77B","提示词 角色",Fields(nameBox,Persona));
@@ -156,7 +180,7 @@ public sealed partial class MainWindow
         {
             nameBox.Text=prefs.Name;profileBox.Text=prefs.Profile;fillImage.IsChecked=prefs.Fill;opacityBar.Value=prefs.Opacity*100;
             tintBox.Text=prefs.Tint is int n?$"#{n:X6}":"";
-            SelectMark(prefs.Mark);
+            FillShortcuts(prefs);SelectMark(prefs.Mark);
             zoneBox.SelectedIndex=1+zones.FindIndex(x=>x.Id==prefs.TimeZone);
             nightMute.IsOn=prefs.NightMute;
             Persona.Text=prefs.Persona;MemoryText.Text=prefs.Memory;Theme.SelectedIndex=prefs.Theme;UseSummary.IsOn=prefs.Summary;
@@ -184,13 +208,14 @@ public sealed partial class MainWindow
             if(tint.Length!=0 && (tint.Length!=6 || !int.TryParse(tint,System.Globalization.NumberStyles.HexNumber,null,out _)))
                 throw new ArgumentException("色调应为 6 位十六进制颜色。");
             if(active!=null) throw new InvalidOperationException("请先等待当前回复完成。");
+            var shortcuts=ReadShortcuts();
             var next=Connection();
             if (next.Model.Length>0 || ApiKey.Password.Length>0 || config.Model.Length>0)
             {
                 settingsStore.Save(next,ApiKey.Password);
                 config=next;ListProfiles();
             }
-            prefs=prefs with { Name=nameBox.Text.Trim(), Profile=profileBox.Text, Mark=pendingMark,
+            prefs=prefs with { Shortcuts=shortcuts, Name=nameBox.Text.Trim(), Profile=profileBox.Text, Mark=pendingMark,
                 TimeZone=zoneBox.SelectedIndex>0 ? zones[zoneBox.SelectedIndex-1].Id:"",
                 Tint=tint.Length==0?null:Convert.ToInt32(tint,16), Fill=fillImage.IsChecked==true,
                 Opacity=opacityBar.Value/100, Theme=Theme.SelectedIndex,NightMute=nightMute.IsOn,

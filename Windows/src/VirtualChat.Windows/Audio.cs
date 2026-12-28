@@ -43,7 +43,7 @@ public sealed partial class MainWindow
         StudioStatus.Text = "";
         try
         {
-            if (route == "extensions") RefreshSkills();
+            if (route == "extensions") { RefreshSkills(); RefreshPlugins(); }
             if (route == "audio") ListAudio();
             if (route == "call") CallState();
             if (route == "tts")
@@ -221,6 +221,7 @@ public sealed partial class MainWindow
     private void ToggleCall(object sender,RoutedEventArgs e)
     {
         if (connected) { EndCall(); return; }
+        if (active!=null) { StudioStatus.Text="请等待当前对话完成。"; return; }
         if (!ApiPolicy.ValidModel(config.Model) && !ApiPolicy.ValidModel(prefs.CallModel)) { StudioStatus.Text = "请先配置连接与模型。"; return; }
         connected = true;
         CallState();
@@ -281,23 +282,55 @@ public sealed partial class MainWindow
                 StudioStatus.Text = "正在回复…";
                 var answer = new System.Text.StringBuilder();
                 Caption.Text = text;
-                await foreach (var chunk in api.Reply(model,settingsStore.LoadKey(config),callHistory.TakeLast(16).Append(input).ToArray(),
-                    prefs.Persona + "\n使用简短、适合朗读的口语回答。",call:true,cancellation:ct))
+                using var pipe=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var queue=System.Threading.Channels.Channel.CreateUnbounded<string>();
+                async Task ReadAloud()
                 {
-                    ct.ThrowIfCancellationRequested();
-                    answer.Append(chunk);
-                    Caption.Text = text + "\n\n" + answer;
-                    Captions.ChangeView(null,Captions.ScrollableHeight,null,true);
+                    try
+                    {
+                        await foreach(var part in queue.Reader.ReadAllAsync(pipe.Token))
+                        {
+                            pipe.Token.ThrowIfCancellationRequested();
+                            StudioStatus.Text="正在朗读…";
+                            var file=await speech.Generate(part,prefs,CloudSecret,pipe.Token,true);
+                            try {await Play(file,pipe.Token);}
+                            finally {try {File.Delete(file);} catch(IOException){}}
+                        }
+                    }
+                    catch {pipe.Cancel(); throw;}
+                }
+                var reader=ReadAloud();
+                var phrases=new CallPhrases();
+                try
+                {
+                    await foreach (var chunk in api.Reply(model,settingsStore.LoadKey(config),callHistory.TakeLast(16).Append(input).ToArray(),
+                        prefs.Persona + "\n使用简短、适合朗读的口语回答。",call:true,cancellation:pipe.Token))
+                    {
+                        pipe.Token.ThrowIfCancellationRequested();
+                        answer.Append(chunk);
+                        Caption.Text = text + "\n\n" + answer;
+                        Captions.ChangeView(null,Captions.ScrollableHeight,null,true);
+                        foreach(var phrase in phrases.Push(chunk))queue.Writer.TryWrite(phrase);
+                    }
+                    var tail=phrases.Flush();
+                    if(tail.Length>0)queue.Writer.TryWrite(tail);
+                }
+                catch
+                {
+                    pipe.Cancel();
+                    if(turn==request)CancelPlayback();
+                    throw;
+                }
+                finally
+                {
+                    queue.Writer.TryComplete();
+                    try {await reader;}catch(OperationCanceledException) when(pipe.IsCancellationRequested){}
                 }
                 ct.ThrowIfCancellationRequested();
                 if (answer.Length == 0) throw new InvalidDataException("没有收到回复。");
                 callHistory.Add(input);
                 callHistory.Add(ChatMessage.Create("assistant",answer.ToString()));
                 if (callHistory.Count > 16) callHistory.RemoveRange(0,2);
-                StudioStatus.Text = "正在朗读…";
-                var file = await speech.Generate(answer.ToString(),prefs,CloudSecret,ct,true);
-                try { await Play(file,ct); }
-                finally { try { File.Delete(file); } catch (IOException) { } }
                 text = null;
             }
         }

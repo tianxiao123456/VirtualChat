@@ -27,3 +27,27 @@ public sealed class CallTimingCounts
     public void Dispatched(CallOrigin origin)=>attempts[origin]=attempts.GetValueOrDefault(origin)+1;
     public void Started(CallLatencySample sample){if(sample.Origin==CallOrigin.Spoken){SpokenStarted++;if(sample.SpeechEndToDeviceStartMs is int n){Measured++;if(n<=2000)WithinTwoSeconds++;}}recent.Enqueue(sample);while(recent.Count>20)recent.Dequeue();}
 }
+
+public sealed class CallPhrases
+{
+    private readonly System.Text.StringBuilder pending=new();
+    public IEnumerable<string> Push(string delta)
+    {
+        foreach(char c in delta)
+        {
+            pending.Append(c);
+            if ("。！？；!?\n".Contains(c) || (pending.Length>=24 && "，,：:".Contains(c)) ||
+                (pending.Length>=130 && !char.IsHighSurrogate(c)))
+            {
+                var part=Flush();
+                if(part.Length>0)yield return part;
+            }
+        }
+    }
+    public string Flush()
+    {
+        string part=pending.ToString().Trim();
+        pending.Clear();
+        return part;
+    }
+}

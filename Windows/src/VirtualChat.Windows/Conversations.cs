@@ -28,6 +28,7 @@ public sealed partial class MainWindow
         Option("复制",() => { var package = new DataPackage(); package.SetText(text); Clipboard.SetContent(package); });
         Option("引用",() => { draft.Quote = ReplyReference.Create(m); RefreshFiles(); Composer.Focus(FocusState.Programmatic); });
         if (!string.IsNullOrWhiteSpace(m.Content)) Option("朗读",() => StartSpeech(m.Content));
+        if(working)Option("写入项目文件…",()=>EditFile(m.Content));
         body.ContextFlyout = menu;
     }
     private void ClearQuote(object sender,RoutedEventArgs e) { draft.Quote = null; RefreshFiles(); }
@@ -75,6 +76,7 @@ public sealed partial class MainWindow
         try
         {
             if (await Folder() is not { } path) return;
+            if(folder!=path)lastEdit=null;
             folder = path;
             Workspace.Content = TextElements.Take(new DirectoryInfo(path).Name,15);
             ToolTipService.SetToolTip(Workspace,path);
@@ -120,7 +122,14 @@ public sealed partial class MainWindow
                 catch (Exception ex) { preview.Text = ex.Message; }
             };
             Load();
-            if (await Confirm("本地文件预览",layout,"附加已预览文本") && file != null)
+            var dialog=new ContentDialog { XamlRoot=Root.XamlRoot,Title="本地文件预览",Content=layout,
+                CloseButtonText="取消",PrimaryButtonText="附加文本",SecondaryButtonText="编辑文件" };
+            var result=await dialog.ShowAsync();
+            if(result==ContentDialogResult.Secondary && file!=null && list.SelectedItem is FileInfo target)
+            {
+                EditFile(preview.Text,Path.GetRelativePath(folder,target.FullName));return;
+            }
+            if (result==ContentDialogResult.Primary && file!=null)
             {
                 draft.AddSnapshot(file.Files[0]); RefreshFiles();
             }

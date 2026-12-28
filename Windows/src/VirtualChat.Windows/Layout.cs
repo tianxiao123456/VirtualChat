@@ -11,7 +11,7 @@ public sealed partial class MainWindow
     private Grid Root = null!;
     private Image Backdrop = null!;
     private TextBox SearchBox = null!;
-    private ListView History = null!;
+    private StackPanel History = null!;
     private TextBlock UsageBadge = null!;
     private Flyout UsageFlyout = null!;
     private TextBlock TodayTokens = null!;
@@ -155,9 +155,9 @@ public sealed partial class MainWindow
         var magnify=Symbol("\uE721",11);magnify.HorizontalAlignment=HorizontalAlignment.Left;magnify.Margin=new Thickness(7,0,0,0);magnify.IsHitTestVisible=false;
         var searchRow=new Grid { Children={SearchBox,magnify} };
         Grid.SetRow(searchRow,1);grid3.Children.Add(searchRow);
-        History = new ListView { DisplayMemberPath="Title", FontSize=12 };
-        Grid.SetRow(History,2);History.SelectionChanged+=SelectConversation;
-        grid3.Children.Add(History); Grid.SetRow(grid3,2); grid2.Children.Add(grid3);
+        History=new StackPanel { Spacing=2 };
+        var historyScroll=new ScrollViewer { Content=History };
+        Grid.SetRow(historyScroll,2);grid3.Children.Add(historyScroll); Grid.SetRow(grid3,2); grid2.Children.Add(grid3);
         var stackPanel3 = new StackPanel { Spacing = 5,Padding=new Thickness(5,0,5,6) };
         stackPanel3.Children.Add(new Border { Height=1,Background=line,Margin=new Thickness(0,4,0,3) });
         bankState=Label("安装声库",11,true);
@@ -270,6 +270,7 @@ public sealed partial class MainWindow
         Messages.Spacing=24;
         ChatPanel.Children.Add(ConversationScroll);ChatPanel.Children.Add(strip);
         var border3 = new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(22), Background = Resource<Brush>("CardBackgroundFillColorDefaultBrush"), BorderBrush = Resource<Brush>("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1), MaxWidth = 800, HorizontalAlignment = HorizontalAlignment.Stretch };
+        RegisterDrop(border3);
         border3.Margin=new Thickness(24,12,24,0);border3.Background=surface;border3.BorderBrush=line;
         var stackPanel8 = new StackPanel { Spacing = 4 };
         WorkTools = new StackPanel { Visibility = Visibility.Collapsed, Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -279,13 +280,16 @@ public sealed partial class MainWindow
         var button15 = new Button { Content = "文件" };
         button15.Click += Browse;
         WorkTools.Children.Add(button15);
+        WorkTools.Children.Add(Tool("\uE710","新建文本文件",(_,_)=>EditFile("")));
+        WorkTools.Children.Add(Tool("\uE7A7","撤销上次写入",RevertFile));
         var button16 = new Button { Content = "计算器" };
         button16.Click += Calculator;
         WorkTools.Children.Add(button16);
         Online = new CheckBox { Content = "发送到工作模型" };
         Online.Click += WorkModeChanged;
         WorkTools.Children.Add(Online);
-        stackPanel8.Children.Add(WorkTools);
+        stackPanel8.Children.Add(new ScrollViewer { Content=WorkTools,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollMode=ScrollMode.Enabled,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled });
         Quote = new Button { Visibility = Visibility.Collapsed, MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Left };
         Quote.Click += ClearQuote;
         stackPanel8.Children.Add(Quote);
@@ -310,7 +314,7 @@ public sealed partial class MainWindow
         var stackPanel11 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         var button18 = new Button { Content = "＋", FontSize = 18, Style = Resource<Style>("SubtleButtonStyle"), Padding = new Thickness(7,0,7,0) };
         button18.Click += Attach;
-        ToolTipService.SetToolTip(button18, "添加 UTF-8 文本或 JPEG");
+        ToolTipService.SetToolTip(button18, "添加或拖入文本、PNG、BMP、JPEG");
         AutomationProperties.SetName(button18, "添加文件");
         stackPanel11.Children.Add(button18);
         var button19 = new Button { Style = Resource<Style>("SubtleButtonStyle"), Padding = new Thickness(7,0,7,0) };
@@ -576,7 +580,7 @@ public sealed partial class MainWindow
         Skills = new StackPanel { Spacing = 8 };
         stackPanel26.Children.Add(Skills);
 
-        ExtensionPanel.Content = stackPanel26;
+        BuildExtensions(stackPanel26);
 
         StudioPanel.Children.Add(ExtensionPanel);
         PlayerBar = new StackPanel { Spacing = 6 };

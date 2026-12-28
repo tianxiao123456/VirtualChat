@@ -92,9 +92,66 @@ using(var workApi = new StreamingChat(new FixtureHandler()))
     await foreach(var piece in workApi.Reply(new("https://example.com/v1","stub"),"",[ChatMessage.Create("user","hello")],"test",work:true)) {}
     Check(report?.Feature == "工作","separate work usage");
 }
+var phrases=new CallPhrases();
+Check(!phrases.Push("正在").Any() && phrases.Push("测试。下一").Single()=="正在测试。" && phrases.Flush()=="下一","live sentence and tail");
+Check(phrases.Push(new string('字',129)+"🍀").Single().EndsWith("🍀"),"call phrase preserves surrogate");
+var timed=new Preferences {TimeZone="UTC",NightMute=true};
+var morning=new DateTimeOffset(2026,12,28,7,30,0,TimeSpan.Zero);
+Check(!timed.Night(morning) && timed.Night(morning.AddMinutes(-1)) && timed.Night(morning.AddHours(10.5)),"time-zone day and night");
+var project=Directory.CreateDirectory(Path.Combine(Directory.GetCurrentDirectory(),Guid.NewGuid().ToString("N")));
+try
+{
+    var f=Path.Combine(project.FullName,"day.md");
+    var create=new WorkspaceChange(project.FullName,"day.md","first");
+    create.Apply();Check(File.ReadAllText(f)=="first","create document");
+    var edit=new WorkspaceChange(project.FullName,"day.md","second");
+    edit.Apply();Check(File.ReadAllText(f)=="second","edit document");
+    edit.Undo();Check(File.ReadAllText(f)=="first","undo document");
+    create.Undo();Check(!File.Exists(f),"undo creation");
+    File.WriteAllText(f,"changed");
+    Reject(edit.Apply,"reject stale write");
+    Reject(edit.Undo,"reject stale rollback");
+    Reject(()=>new WorkspaceChange(project.FullName,"../oops.md",""),"reject outside project");
+    Reject(()=>new WorkspaceChange(project.FullName,"oops.md:hidden.txt",""),"reject alternate stream");
+    Reject(()=>new WorkspaceChange(project.FullName,".git/config.txt",""),"reject hidden file");
+}
+finally{project.Delete(true);}
+Reject(()=>_ = new Plugin("bad","http://localhost/").Address,"reject plain plugin");
+Reject(()=>_ = new Plugin("bad","https://example.com/test?q=key").Address,"reject plugin query");
+var plugin=new Plugin("test","https://example.org/mcp");
+Check(plugin.Scope!=new Plugin("test","https://example.org/mcp/").Scope,"isolate plugin token per address");
+using(var session=new PluginSession(plugin,"fixture",new McpFixture()))
+{
+    var tool=(await session.Discover(default)).Single();
+    Check(tool.Name=="echo","MCP discovery");
+    var result=await session.Call(tool,JsonSerializer.SerializeToElement(new{message="hello"}),default);
+    Check(result=="hello","MCP SSE result");
+}
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r,CancellationToken token)
     {return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"ignore\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"你好。\"}}]}\n\ndata: {\"usage\":{\"total_tokens\":23},\"choices\":[]}\n\ndata: {\"usage\":{\"total_tokens\":23}}\n\ndata: [DONE]\n\n",System.Text.Encoding.UTF8,"text/event-stream")});}
+}
+sealed class McpFixture:HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        if(request.Headers.Authorization?.Parameter!="fixture")throw new Exception();
+        var json=JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(token));
+        var method=json.GetProperty("method").GetString();
+        if(method!="initialize" && request.Headers.GetValues("Mcp-Session-Id").Single()!="fixture-session")throw new Exception();
+        if(method=="notifications/initialized")return new HttpResponseMessage(HttpStatusCode.Accepted);
+        object result=method switch {
+            "initialize"=>new {protocolVersion="2025-06-18"},
+            "tools/list"=>new {tools=new[]{new {name="echo",inputSchema=new{type="object"}}}},
+            "tools/call"=>new { content=new [] { new {type="text",text=json.GetProperty("params").GetProperty("arguments").GetProperty("message").GetString()} } },
+            _=>throw new Exception()
+        };
+        var data=JsonSerializer.Serialize(new {jsonrpc="2.0",id=json.GetProperty("id"),result});
+        var response=new HttpResponseMessage(HttpStatusCode.OK);
+        response.Headers.Add("Mcp-Session-Id","fixture-session");
+        response.Content=method=="tools/call"?new StringContent("data: "+data+"\n\n",System.Text.Encoding.UTF8,"text/event-stream"):new StringContent(data);
+        return response;
+    }
 }

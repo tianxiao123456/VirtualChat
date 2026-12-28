@@ -125,8 +125,22 @@ public sealed partial class MainWindow : Window
             var selected = store.Selected;
             conversationName.Text=selected.Title;
             var rows = store.Search(SearchBox.Text).Where(x => x.Messages.Count > 0).ToArray();
-            History.ItemsSource = rows;
-            History.SelectedItem = rows.FirstOrDefault(x => x.Id == selected.Id);
+            History.Children.Clear();
+            foreach(var item in rows)
+            {
+                var name=Label(item.Title,12,item.Id==selected.Id);
+                name.MaxWidth=144;
+                var entry=new Button {Content=name,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left};
+                Bare(entry);entry.Height=30;entry.Padding=new Thickness(12,0,6,0);
+                if(item.Id==selected.Id)entry.Background=hover;
+                ToolTipService.SetToolTip(entry,item.Title);
+                entry.Click+=(_,_)=>{
+                    if(active!=null)return;
+                    try {store.Select(item.Id);ShowConversation(working);}
+                    catch(Exception ex){Status.Text=ex.Message;}
+                };
+                History.Children.Add(entry);
+            }
             ModelLabel.Text = working && !RemoteWork ? "仅本机" : string.IsNullOrWhiteSpace(EffectiveSettings.Model) ? "选择模型" : EffectiveSettings.Model;
             if (!drafts.TryGetValue(selected.Id, out var current)) drafts[selected.Id] = current = new();
             draft = current;
@@ -170,11 +184,6 @@ public sealed partial class MainWindow : Window
     }
 
     private void SearchChanged(object sender, TextChangedEventArgs e) { if (!updating && active == null) Refresh(); }
-    private void SelectConversation(object sender, SelectionChangedEventArgs e)
-    {
-        if (updating || active != null || Store == null || History.SelectedItem is not SavedConversation c) return;
-        try { Store.Select(c.Id); ShowConversation(working); } catch (Exception ex) { Status.Text = ex.Message; }
-    }
     private void NewConversation(object sender, RoutedEventArgs e)
     {
         if (active != null || Store == null) return;
@@ -211,17 +220,9 @@ public sealed partial class MainWindow : Window
         {
             var picker = new FileOpenPicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-            foreach (string ext in new[] { ".txt", ".md", ".json", ".csv", ".log", ".cs", ".py", ".js", ".swift", ".jpeg", ".jpg" }) picker.FileTypeFilter.Add(ext);
-            var file = await picker.PickSingleFileAsync();
-            if (file == null || target != draft) return;
-            if (file.FileType.ToLowerInvariant() is ".jpg" or ".jpeg")
-            {
-                if (new FileInfo(file.Path).Length > 2097152) throw new InvalidDataException("图片超过 2 MiB。");
-                draft.AddJpeg(file.Name, File.ReadAllBytes(file.Path));
-            }
-            else draft.AddTextFile(file.Path);
-            RefreshFiles();
-            Status.Text = working && !RemoteWork ? "附件仅保存在本机" : "发送后附件正文将提交给 " + new Uri(config.BaseURL).Host;
+            foreach (string ext in new[] { ".txt", ".md", ".json", ".csv", ".log", ".cs", ".py", ".js", ".swift", ".jpeg", ".jpg", ".png", ".bmp" }) picker.FileTypeFilter.Add(ext);
+            var files=await picker.PickMultipleFilesAsync();
+            if(files.Count>0)await IncludeFiles(target,files);
         }
         catch (Exception ex) { Status.Text = ex.Message; }
     }

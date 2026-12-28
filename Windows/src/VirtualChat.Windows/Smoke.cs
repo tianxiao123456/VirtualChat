@@ -62,6 +62,24 @@ public sealed partial class MainWindow
         await Gallery("settings");
         File.AppendAllText(log,$"Query {SettingsQuery.Text}, voice {VoiceGroup.Visibility}, connection {ConnectionGroup.Visibility}\n");
         Check(VoiceGroup.Visibility == Visibility.Visible && ConnectionGroup.Visibility == Visibility.Collapsed,"settings filter");
+        Check(ReadShortcuts().SequenceEqual(prefs.Shortcuts),"shortcut preferences");
+        CloseSettings(false);
+        OpenSettings("外观");
+        nameBox.Text="Fixture";
+        SaveAndReturn(this,null!);
+        Check(settingsSheet.Visibility==Visibility.Collapsed && settingsStore.Options().Name=="Fixture","save settings and return");
+        OpenStudio("extensions");
+        pluginSearch.Text="GitHub";
+        await Task.Delay(100);
+        Check(pluginRows.Children.Count==2,"plugin filter");
+        using(var pixels=new global::Windows.Storage.Streams.InMemoryRandomAccessStream())
+        {
+            var encoder=await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId,pixels);
+            encoder.SetPixelData(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,global::Windows.Graphics.Imaging.BitmapAlphaMode.Ignore,4,4,96,96,new byte[64]);
+            await encoder.FlushAsync();pixels.Seek(0);
+            var jpeg=await NormalizePicture(pixels);
+            Check(jpeg.Length>3 && jpeg[0]==255 && jpeg[1]==216,"PNG attachment conversion");
+        }
         try
         {
             var file = await speech.Generate("Virtual Chat speech test",new Preferences(),"",CancellationToken.None);
