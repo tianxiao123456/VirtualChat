@@ -17,6 +17,7 @@ public sealed record Preferences
     public double Opacity { get; init; } = .17;
     public int Mark { get; init; }
     public int? Tint { get; init; }
+    public string[] Favorites { get; init; } = [];
     public bool AutoPlay { get; init; } = true;
     public bool NightMute { get; init; }
     public string Profile { get; init; } = "";

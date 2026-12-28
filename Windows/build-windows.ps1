@@ -17,7 +17,10 @@ function Test-VirtualChat([string]$dir) {
 dotnet run --project tests/VirtualChat.Core.Smoke -c Release
 if ($LASTEXITCODE -ne 0) { throw 'Core tests failed' }
 if (Test-Path $publish) { Move-Item $publish (Join-Path $out ('previous-' + [guid]::NewGuid())) }
-dotnet publish src/VirtualChat.Windows/VirtualChat.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o $publish
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+$icon = Join-Path $out 'VirtualChat.ico'
+[IO.File]::WriteAllBytes($icon,[Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'app.ico.b64'))))
+dotnet publish src/VirtualChat.Windows/VirtualChat.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 "-p:ApplicationIcon=$icon" -o $publish
 if ($LASTEXITCODE -ne 0 -or !(Test-Path "$publish/voice_worker.py")) { throw 'WinUI build failed' }
 if ($Smoke) { Test-VirtualChat $publish }
 if (!$Package) { return }

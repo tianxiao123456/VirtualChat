@@ -36,11 +36,20 @@ public sealed partial class MainWindow
         playerTimer.Tick += UpdatePlayback;
         Root.KeyDown += (_,e) =>
         {
+            if (e.Key==global::Windows.System.VirtualKey.Escape)
+            {
+                if (settingsSheet.Visibility==Visibility.Visible) CloseSettings(false);
+                else if (connected) EndCall(); else Stop(this,e);
+                e.Handled=true;
+                return;
+            }
             if (!Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Control)
                 .HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            if(settingsSheet.Visibility==Visibility.Visible && e.Key!=global::Windows.System.VirtualKey.F) return;
             switch (e.Key)
             {
                 case global::Windows.System.VirtualKey.Enter when ChatPanel.Visibility == Visibility.Visible: SendMessage(this,e); break;
+                case (global::Windows.System.VirtualKey)188: OpenSettings(""); break;
                 case global::Windows.System.VirtualKey.N: NewConversation(this,e); break;
                 case global::Windows.System.VirtualKey.F: (SettingsPanel.Visibility == Visibility.Visible ? SettingsQuery : SearchBox).Focus(FocusState.Keyboard); break;
                 default: return;
@@ -60,7 +69,7 @@ public sealed partial class MainWindow
     }
     private void ScopeChanged(TextBox sender, TextBoxTextChangingEventArgs e)
     {
-        if (ApiKey == null) return;
+        if (ApiKey == null || filling) return;
         ApiKey.Password = "";
         Models.ItemsSource = null;
         ModelId.Text = WorkModel.Text = CallModel.Text = "";
@@ -100,27 +109,13 @@ public sealed partial class MainWindow
     {
         if (Models.SelectedItem is string model) ModelId.Text = model;
     }
-    private void SaveOptions(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            prefs = prefs with { Persona = Persona.Text, Memory = MemoryText.Text, Summary = UseSummary.IsOn,
-                Voice = Voice.SelectedIndex, Device = Device.SelectedIndex, Transcript = Transcript.Text,
-                Recognizer = languages[Recognizer.SelectedIndex], CloudVoice = CloudVoice.Text.Trim(), Volume = (int)Volume.Value };
-            settingsStore.StoreKey("google-cloud",CloudKey.Password);
-            CloudKey.Password = "";
-            settingsStore.Save(prefs);
-            OptionStatus.Text = "偏好已保存。";
-        }
-        catch (Exception ex) { OptionStatus.Text = ex.Message; }
-    }
     private void ApplyTheme() => Root.RequestedTheme = prefs.Theme == 3 ? prefs.Night(DateTimeOffset.Now) ? ElementTheme.Dark : ElementTheme.Light : (ElementTheme)prefs.Theme;
     private void ThemeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ready || Theme.SelectedIndex < 0) return;
+        if (!ready || filling || Theme.SelectedIndex < 0) return;
         prefs = prefs with { Theme = Theme.SelectedIndex };
         ApplyTheme();
-        Persist();
+        if(originalSettings==null) Persist();
     }
     private void Persist()
     {
@@ -141,7 +136,7 @@ public sealed partial class MainWindow
     }
     private void ClearBackground(object sender,RoutedEventArgs e)
     {
-        prefs = prefs with { Background = "none" }; ShowPaths(); Persist();
+        prefs = prefs with { Background = "none" }; ShowPaths();
     }
     private void VoiceSettings(object sender,RoutedEventArgs e) => OpenSettings("声音");
     private void InitPicker(object picker) => WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(this));
@@ -180,7 +175,7 @@ public sealed partial class MainWindow
                 "wav" => prefs with { Reference = path }, "ckpt" => prefs with { Checkpoint = path },
                 "pth" => prefs with { Weights = path }, _ => prefs
             };
-            ShowPaths(); Persist();
+            ShowPaths();
         }
         catch (Exception ex) { OptionStatus.Text = ex.Message; }
     }

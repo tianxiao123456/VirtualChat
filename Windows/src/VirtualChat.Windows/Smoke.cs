@@ -17,6 +17,14 @@ public sealed partial class MainWindow
         }
         await Task.Delay(500);
         Check(ready && Root.ActualWidth > 0 && chat != null,"XAML startup");
+        async Task Gallery(string page)
+        {
+            if(!Environment.GetCommandLineArgs().Contains("--gallery"))return;
+            await Task.Delay(650);
+            File.AppendAllText(log,"VIEW "+page+Environment.NewLine);
+            await Task.Delay(3200);
+        }
+        await Gallery("welcome");
         var v = new ApiSettings("https://example.com/v1","fixture");
         settingsStore.Save(v,"test-fixture-only");
         Check(settingsStore.LoadKey(v) == "test-fixture-only" && settingsStore.LoadKey(v with {Account="second"}) == "", "DPAPI scopes");
@@ -32,14 +40,26 @@ public sealed partial class MainWindow
         chat!.UpdateMessages(chat.Selected.Id,[ChatMessage.Create("user","hello"),ChatMessage.Create("assistant","world")]);
         Refresh();
         Check(Messages.Children.Count == 2,"conversation render");
+        await Gallery("chat");
         foreach(var route in new[] {"call","extensions","tts","audio"})
         {
             OpenStudio(route);
             await Task.Delay(120);
-            Check(StudioPanel.Visibility == Visibility.Visible && (route == "audio" || StudioStatus.Text == ""),route);
+            await Gallery(route);
+            Check(StudioPanel.Visibility == Visibility.Visible && (route switch {
+                "call"=>idleCall.Visibility==Visibility.Visible && callInput.Visibility==Visibility.Collapsed,
+                "audio"=>libraryPanel.Visibility==Visibility.Visible,
+                "tts"=>!generateButton.IsEnabled && autoPlay.IsOn && PlayerBar.Visibility==Visibility.Collapsed,
+                _=>ExtensionPanel.Visibility==Visibility.Visible }),route);
         }
+        OpenStudio("tts");
+        SpeechText.Text="Virtual Chat";
+        autoPlay.IsOn=false;
+        await Task.Delay(150);
+        Check(generateButton.IsEnabled && !settingsStore.Options().AutoPlay,"speech controls");
         OpenSettings("声音");
         await Task.Delay(180);
+        await Gallery("settings");
         File.AppendAllText(log,$"Query {SettingsQuery.Text}, voice {VoiceGroup.Visibility}, connection {ConnectionGroup.Visibility}\n");
         Check(VoiceGroup.Visibility == Visibility.Visible && ConnectionGroup.Visibility == Visibility.Collapsed,"settings filter");
         try

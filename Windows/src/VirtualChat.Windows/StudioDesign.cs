@@ -117,6 +117,7 @@ public sealed partial class MainWindow
             entry.Value.Background=selected ? Ink(0x075ace) : Ink(0,0);
             entry.Value.Foreground=selected ? Ink(0xffffff) : Ink(Root.ActualTheme == ElementTheme.Dark ? 0xededed:0x222222);
         }
+        newChat.Visibility=currentRoute is "chat" or "work"?Visibility.Visible:Visibility.Collapsed;
         historyPane.Visibility=currentRoute is "chat" or "work" ? Visibility.Visible:Visibility.Collapsed;
         recent.Text=working ? "最近工作":"最近对话";
         SearchBox.PlaceholderText=working ? "搜索工作对话":"搜索对话";
@@ -185,7 +186,7 @@ public sealed partial class MainWindow
     private UIElement Welcome()
     {
         var list = new StackPanel { Spacing=18, HorizontalAlignment=HorizontalAlignment.Center,
-            Margin=new Thickness(0,Math.Max(24,(Root.ActualHeight-470)/2),0,24) };
+            Margin=new Thickness(0,18,0,18) };
         list.Children.Add(Mark(96));
         var heading=Label(working?"今天，做点什么？":"今天，聊点什么？",30,true);
         heading.HorizontalAlignment=HorizontalAlignment.Center;

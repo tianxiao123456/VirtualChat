@@ -11,6 +11,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\VirtualChat.Windows.exe
 WizardStyle=modern
+SetupIconFile=artifacts\VirtualChat.ico
 OutputDir=artifacts
 OutputBaseFilename=VirtualChat-2.6.13-preview.2-win-x64-Setup
 Compression=lzma2/fast

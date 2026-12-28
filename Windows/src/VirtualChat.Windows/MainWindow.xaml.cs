@@ -103,7 +103,7 @@ public sealed partial class MainWindow : Window
             ChooseModel.IsEnabled = !working || RemoteWork;
             readRow.Visibility = !working && active == null ? Visibility.Visible : Visibility.Collapsed;
             PageTitle.Text = working ? "工作区" : "会客室";
-            Composer.PlaceholderText = RemoteWork ? "向工作模型提问…" : working ? "描述想完成的工作…" : "给小绿发消息…";
+            Composer.PlaceholderText = RemoteWork ? "向工作模型提问…" : working ? "描述想完成的工作…" :  $"给{(Character=="小松绿"?"小绿":Character)}发消息…";
             string action = working && !RemoteWork ? "保存工作记录到本机" : "发送消息";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Send, action);
             ToolTipService.SetToolTip(Send, action);
@@ -135,6 +135,7 @@ public sealed partial class MainWindow : Window
             Messages.Children.Clear();
             foreach (var m in selected.Messages)
                 AddMessage(m);
+            Messages.VerticalAlignment=selected.Messages.Count==0 ? VerticalAlignment.Center : VerticalAlignment.Top;
             if (selected.Messages.Count == 0) Messages.Children.Add(Welcome());
             ConversationScroll.ChangeView(null, ConversationScroll.ScrollableHeight, null, true);
         }
@@ -303,52 +304,16 @@ public sealed partial class MainWindow : Window
     private void OpenSettings(string query)
     {
         LeaveStudio();
-        Actions.Visibility = Visibility.Collapsed;
-        if (SettingsPanel.Visibility != Visibility.Visible)
+        if (settingsSheet.Visibility!=Visibility.Visible)
         {
-            FillConnection(config);
-            ApiKey.Password = "";
-            SettingsStatus.Text = "";
+            originalSettings=prefs;
+            returnRoute=currentRoute;
+            FillOptions();
         }
-        ChatPanel.Visibility = StudioPanel.Visibility = Visibility.Collapsed;
-        SettingsPanel.Visibility = Visibility.Visible;
-        SelectPage("settings");
-        PageTitle.Text = "设置";
-        SettingsQuery.Text = query;
-        ApplyFilter(query);
+        selectedSection=query switch { "" or "模型" => "连接", "记忆" => "长期记忆", "声音" => "声音与声库", _ => query };
+        SettingsPanel.Visibility=settingsSheet.Visibility=Visibility.Visible;
+        SettingsQuery.Text="";
+        ApplyFilter("");
         SettingsPanel.ChangeView(null,0,null,true);
-        Summary.Text = chat == null ? "" : ConversationMemory.Latest(chat.Selected)?.Summary ?? "当前陪聊会话暂无摘要。";
-    }
-
-    private void ApplyFilter(string query)
-    {
-        if (NoSettings == null || WorkspaceGroup == null || UsageGroup == null) return;
-        Visibility Match(string labels) => ComposerDraft.Matches(query, labels) ? Visibility.Visible : Visibility.Collapsed;
-        ConnectionGroup.Visibility = Match("连接与模型 API 服务 Base URL 模型 ID Key 密钥 地址 model");
-        UsageGroup.Visibility = Match("用量统计 今日总用量 累积总用量 Token 消耗 API 服务商 模型 明细 usage");
-        AppearanceGroup.Visibility = Match("外观 夜间模式 深色 主题 dark theme");
-        MemoryGroup.Visibility = Match("陪聊 会话摘要 长期记忆 memory");
-        VoiceGroup.Visibility = Match("声音 声库 语音 通话 CPU GPU CUDA TTS Google 参考 听写");
-        WorkspaceGroup.Visibility = Match("工作区 本地记录 workspace");
-        NoSettings.Visibility = new[] { ConnectionGroup, UsageGroup, AppearanceGroup, MemoryGroup, VoiceGroup, WorkspaceGroup }
-            .Any(g => g.Visibility == Visibility.Visible) ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void SaveSettings(object sender, RoutedEventArgs e)
-    {
-        if (active != null) { SettingsStatus.Text = "请等待当前回复完成。"; return; }
-        try
-        {
-            var value = Connection();
-            settingsStore.Save(value, ApiKey.Password);
-            config = value;
-            prefs = prefs with { WorkModel = WorkModel.Text.Trim(), CallModel = CallModel.Text.Trim() };
-            settingsStore.Save(prefs);
-            ApiKey.Password = "";
-            ListProfiles();
-            SettingsStatus.Text = "已保存。";
-            Refresh();
-        }
-        catch (Exception ex) { SettingsStatus.Text = ex.Message; }
     }
 }

@@ -37,21 +37,20 @@ public sealed partial class MainWindow
         PageTitle.Text = route switch { "call" => "语音通话", "extensions" => "扩展", "tts" => "语音工作室", _ => "音频库" };
         SpeechPanel.Visibility = route == "tts" ? Visibility.Visible : Visibility.Collapsed;
         CallPanel.Visibility = route == "call" ? Visibility.Visible : Visibility.Collapsed;
-        Library.Visibility = route == "audio" ? Visibility.Visible : Visibility.Collapsed;
+        libraryPanel.Visibility = route == "audio" ? Visibility.Visible : Visibility.Collapsed;
         ExtensionPanel.Visibility = route == "extensions" ? Visibility.Visible : Visibility.Collapsed;
-        PlayerBar.Visibility = route is "tts" or "audio" ? Visibility.Visible : Visibility.Collapsed;
-        Volume.Visibility = route == "extensions" ? Visibility.Collapsed : Visibility.Visible;
+        PlayerBar.Visibility = Volume.Visibility = route=="audio" ? Visibility.Visible:Visibility.Collapsed;
         StudioStatus.Text = "";
         try
         {
             if (route == "extensions") RefreshSkills();
-            if (route == "audio")
+            if (route == "audio") ListAudio();
+            if (route == "call") CallState();
+            if (route == "tts")
             {
-                var files = Directory.GetFiles(SpeechService.Library,"*.wav").OrderDescending().Select(p=>Path.GetFileName(p)).ToArray();
-                Library.ItemsSource = files;
-                StudioStatus.Text = files.Length == 0 ? "生成的朗读音频会保存在这里。" : $"本机共 {files.Length} 条音频";
+                studioVoice.SelectedIndex=prefs.Voice;autoPlay.IsOn=prefs.AutoPlay;UpdateGenerate();
+                StudioStatus.Text="✓  已就绪";
             }
-            if (route == "call") Caption.Text = "开始后，本机听写结果会自动发给所选聊天服务。\n静音后仍可输入文字。通话记录仅保留至挂断。";
             if (prefs.Voice == 4 && route is "call" or "tts") StudioStatus.Text = "使用 Google Cloud TTS，朗读文本将发给 Google。";
         }
         catch(Exception ex) { StudioStatus.Text = ex.Message; }
@@ -87,12 +86,23 @@ public sealed partial class MainWindow
         CancelPlayback();
         using var request = new CancellationTokenSource();
         generation = request;
+        if(currentRoute=="tts")UpdateGenerate();
         if (ChatPanel.Visibility == Visibility.Visible) { CancelButton.Visibility = Visibility.Visible; readRow.Visibility = Visibility.Collapsed; }
         try
         {
             StudioStatus.Text = Status.Text = "正在生成语音…";
             var path = await speech.Generate(text,prefs,CloudSecret,request.Token);
             request.Token.ThrowIfCancellationRequested();
+            currentAudio=path;
+            if(currentRoute=="tts")
+            {
+                PlayerBar.Visibility=Volume.Visibility=Visibility.Visible;
+                if(!prefs.AutoPlay || (prefs.NightMute && prefs.Night(DateTimeOffset.Now)))
+                {
+                    StudioStatus.Text="已保存到音频库 · 可手动播放";
+                    return;
+                }
+            }
             StudioStatus.Text = Status.Text = $"正在播放 · {speech.DeviceName}";
             await Play(path,request.Token);
             if (generation == request) StudioStatus.Text = Status.Text = "已保存到音频库";
@@ -103,7 +113,7 @@ public sealed partial class MainWindow
         {
             if (generation == request)
             {
-                generation = null;
+                generation = null;UpdateGenerate();
                 if (active == null) { CancelButton.Visibility = Visibility.Collapsed; readRow.Visibility = working ? Visibility.Collapsed : Visibility.Visible; }
             }
         }
@@ -174,7 +184,7 @@ public sealed partial class MainWindow
     private void VolumeChanged(object sender,RangeBaseValueChangedEventArgs e)
     {
         if (player != null) player.Volume = e.NewValue / 100;
-        if (ready) prefs = prefs with { Volume = (int)e.NewValue };
+        if (ready && prefs.Volume!=(int)e.NewValue) { prefs = prefs with { Volume = (int)e.NewValue };Persist(); }
     }
     private async void OpenLibrary(object sender,RoutedEventArgs e)
     {
@@ -211,9 +221,9 @@ public sealed partial class MainWindow
     private void ToggleCall(object sender,RoutedEventArgs e)
     {
         if (connected) { EndCall(); return; }
-        if (!ApiPolicy.ValidModel(config.Model)) { StudioStatus.Text = "请先配置连接与模型。"; return; }
+        if (!ApiPolicy.ValidModel(config.Model) && !ApiPolicy.ValidModel(prefs.CallModel)) { StudioStatus.Text = "请先配置连接与模型。"; return; }
         connected = true;
-        CallConnect.Content = "挂断";
+        CallState();
         Caption.Text = "已连接 · " + new Uri(config.BaseURL).Host;
         BeginTurn(null);
     }
@@ -230,7 +240,7 @@ public sealed partial class MainWindow
         CancelTurn();
         callHistory.Clear();
         Caption.Text = "通话已结束";
-        CallConnect.Content = "开始通话";
+        CallState();
         StudioStatus.Text = CallText.Text = "";
         speech.Unload();
     }

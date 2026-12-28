@@ -70,8 +70,9 @@ public sealed partial class MainWindow
     private PasswordBox CloudKey = null!;
     private StackPanel WorkspaceGroup = null!;
     private TextBlock OptionStatus = null!;
+    private Button newChat=null!;
     private Grid StudioPanel = null!;
-    private StackPanel SpeechPanel = null!;
+    private ScrollViewer SpeechPanel = null!;
     private TextBox SpeechText = null!;
     private ListView Library = null!;
     private Grid CallPanel = null!;
@@ -239,7 +240,7 @@ public sealed partial class MainWindow
         menuFlyoutItem4.Click += DeleteConversation;
         menuFlyout1.Items.Add(menuFlyoutItem4);
         Actions.Flyout = menuFlyout1;
-        var newChat=Tool("\uE70F","新对话",NewConversation);
+        newChat=Tool("\uE70F","新对话",NewConversation);
         var toggleTheme=Tool("\uE793","切换外观",(_,_)=>Theme.SelectedIndex=Root.ActualTheme==ElementTheme.Dark?1:2);
         var gear=Tool("\uE713","设置",(_,_)=>OpenSettings(""));
         stackPanel6.Children.Add(newChat);stackPanel6.Children.Add(Actions);
@@ -434,9 +435,7 @@ public sealed partial class MainWindow
         ConnectionGroup.Children.Add(WorkModel);
         CallModel = new TextBox { Header = "通话模型 ID（留空跟随默认）" };
         ConnectionGroup.Children.Add(CallModel);
-        var button26 = new Button { Content = "保存连接", CornerRadius = new CornerRadius(12) };
-        button26.Click += SaveSettings;
-        ConnectionGroup.Children.Add(button26);
+
         SettingsStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
         ConnectionGroup.Children.Add(SettingsStatus);
 
@@ -457,7 +456,7 @@ public sealed partial class MainWindow
         Theme.Items.Add("跟随系统");
         Theme.Items.Add("浅色");
         Theme.Items.Add("深色");
-        Theme.Items.Add("定时 · 07:00–18:00 浅色");
+        Theme.Items.Add("定时 · 07:30–18:00 浅色");
         Theme.SelectionChanged += ThemeChanged;
         AppearanceGroup.Children.Add(Theme);
         var stackPanel17 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -544,21 +543,18 @@ public sealed partial class MainWindow
         var textBlock30 = new TextBlock { Text = "默认仅在本机保存笔记。启用工作模型后使用独立在线会话。文件需手动附加，计算器操作逐次确认。", TextWrapping = TextWrapping.Wrap };
         WorkspaceGroup.Children.Add(textBlock30);
         var button34 = new Button { Content = "打开本地工作区", Tag = "work" };
-        button34.Click += Navigate;
+        button34.Click += (_,_)=>{returnRoute="work";CloseSettings(false);};
         WorkspaceGroup.Children.Add(button34);
 
         stackPanel12.Children.Add(WorkspaceGroup);
-        var button35 = new Button { Content = "保存偏好", Style = Resource<Style>("AccentButtonStyle"), Margin = new Thickness(0,8,0,8) };
-        button35.Click += SaveOptions;
-        stackPanel12.Children.Add(button35);
         OptionStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
         stackPanel12.Children.Add(OptionStatus);
 
         SettingsPanel.Content = stackPanel12;
         Grid.SetRow(SettingsPanel, 1);
 
-        grid6.Children.Add(SettingsPanel);
-        StudioPanel = new Grid { Visibility = Visibility.Collapsed, MaxWidth = 760, RowSpacing = 12 };
+
+        StudioPanel = new Grid { Visibility = Visibility.Collapsed, MaxWidth = 850, Margin=new Thickness(24,14,24,12), RowSpacing = 6 };
         var rowDefinition13 = new RowDefinition { Height = new GridLength(1, GridUnitType.Star) };
         StudioPanel.RowDefinitions.Add(rowDefinition13);
         var rowDefinition14 = new RowDefinition { Height = GridLength.Auto };
@@ -567,73 +563,7 @@ public sealed partial class MainWindow
         StudioPanel.RowDefinitions.Add(rowDefinition15);
         var rowDefinition16 = new RowDefinition { Height = GridLength.Auto };
         StudioPanel.RowDefinitions.Add(rowDefinition16);
-        SpeechPanel = new StackPanel { Spacing = 14 };
-        SpeechText = new TextBox { Header = "朗读内容", MaxLength = 6000, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 140, MaxHeight = 260, CornerRadius = new CornerRadius(14), PlaceholderText = "在这里输入或粘贴文字…" };
-        SpeechPanel.Children.Add(SpeechText);
-        var stackPanel24 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var button36 = new Button { Content = "生成并播放", Style = Resource<Style>("AccentButtonStyle") };
-        button36.Click += Speak;
-        stackPanel24.Children.Add(button36);
-        var button37 = new Button { Content = "导入文本" };
-        button37.Click += ImportText;
-        stackPanel24.Children.Add(button37);
-        var button38 = new Button { Content = "声音设置" };
-        button38.Click += VoiceSettings;
-        stackPanel24.Children.Add(button38);
-
-        SpeechPanel.Children.Add(stackPanel24);
-
-        StudioPanel.Children.Add(SpeechPanel);
-        Library = new ListView { Visibility = Visibility.Collapsed };
-        Library.SelectionChanged += PlayItem;
-        StudioPanel.Children.Add(Library);
-        CallPanel = new Grid { RowSpacing = 16, Visibility = Visibility.Collapsed };
-        var rowDefinition17 = new RowDefinition { Height = GridLength.Auto };
-        CallPanel.RowDefinitions.Add(rowDefinition17);
-        var rowDefinition18 = new RowDefinition { Height = new GridLength(1, GridUnitType.Star) };
-        CallPanel.RowDefinitions.Add(rowDefinition18);
-        var rowDefinition19 = new RowDefinition { Height = GridLength.Auto };
-        CallPanel.RowDefinitions.Add(rowDefinition19);
-        var rowDefinition20 = new RowDefinition { Height = GridLength.Auto };
-        CallPanel.RowDefinitions.Add(rowDefinition20);
-        var border4 = new Border { Width = 78, Height = 78, Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 106, 151, 124)), CornerRadius = new CornerRadius(39) };
-        var fontIcon7 = new FontIcon { Glyph = "", Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontSize = 36 };
-        border4.Child = fontIcon7;
-        CallPanel.Children.Add(border4);
-        Captions = new ScrollViewer();
-        Caption = new TextBlock { TextAlignment = TextAlignment.Center, FontSize = 22, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        Captions.Content = Caption;
-        Grid.SetRow(Captions, 1);
-
-        CallPanel.Children.Add(Captions);
-        var stackPanel25 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 10 };
-        CallConnect = new Button { Content = "开始通话", Style = Resource<Style>("AccentButtonStyle"), CornerRadius = new CornerRadius(20) };
-        CallConnect.Click += ToggleCall;
-        stackPanel25.Children.Add(CallConnect);
-        Muted = new ToggleButton { Content = "静音" };
-        Muted.Click += ToggleMute;
-        stackPanel25.Children.Add(Muted);
-        var button40 = new Button { Content = "打断" };
-        button40.Click += Interrupt;
-        stackPanel25.Children.Add(button40);
-        Grid.SetRow(stackPanel25, 2);
-
-        CallPanel.Children.Add(stackPanel25);
-        var grid14 = new Grid { ColumnSpacing = 8 };
-        var columnDefinition13 = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
-        grid14.ColumnDefinitions.Add(columnDefinition13);
-        var columnDefinition14 = new ColumnDefinition { Width = GridLength.Auto };
-        grid14.ColumnDefinitions.Add(columnDefinition14);
-        CallText = new TextBox { PlaceholderText = "输入文字也可以继续通话", CornerRadius = new CornerRadius(16) };
-        CallText.KeyDown += CallKey;
-        grid14.Children.Add(CallText);
-        var button41 = new Button { Content = "发送", CornerRadius = new CornerRadius(16) };
-        Grid.SetColumn(button41, 1);
-        button41.Click += CallSend;
-        grid14.Children.Add(button41);
-        Grid.SetRow(grid14, 3);
-        CallPanel.Children.Add(grid14);
-        StudioPanel.Children.Add(CallPanel);
+        BuildAudio();
         ExtensionPanel = new ScrollViewer { Visibility = Visibility.Collapsed };
         var stackPanel26 = new StackPanel { Spacing = 12 };
         var textBlock33 = new TextBlock { Text = "本地技能", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
@@ -681,8 +611,8 @@ public sealed partial class MainWindow
         Grid.SetRow(PlayerBar, 1);
 
         StudioPanel.Children.Add(PlayerBar);
-        Volume = new Slider { Header = "音量", Minimum = 0, Maximum = 100 };
-        Grid.SetRow(Volume, 2);
+        Volume = new Slider { Minimum = 0, Maximum = 100 };
+        AutomationProperties.SetName(Volume,"音量");Grid.SetRow(Volume, 2);
         Volume.ValueChanged += VolumeChanged;
         StudioPanel.Children.Add(Volume);
         StudioStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
@@ -697,6 +627,7 @@ public sealed partial class MainWindow
         Root.SizeChanged+=(_,_)=>{UpdateRail();PlaceArtwork();};
         Recolor();
         ConfigureFrame(titleArea,top);
+        BuildSettings(stackPanel12);
         this.Content = Root;
         Title = "VirtualChat";
 
