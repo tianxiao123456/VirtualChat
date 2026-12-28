@@ -1,4 +1,4 @@
-# VirtualChat for Windows · 2.6.13 preview.2
+# VirtualChat for Windows · 2.6.13 preview.3
 
 WinUI 3 桌面客户端，面向 Windows 10 2004（内部版本 19041）及以上、Windows 11 x64。以 macOS 2.6.13 的交互为参考，保留 Windows 原生菜单、系统文件选择器和独立的用户数据目录。功能与验收差异见 [Windows 清单](docs/TODO.zh-CN.md)。
 

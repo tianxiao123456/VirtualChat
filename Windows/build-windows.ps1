@@ -2,7 +2,7 @@ param([switch]$Package,[switch]$Smoke,[string]$Iscc)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if ($env:OS -ne 'Windows_NT') { throw 'Use Windows x64.' }
-$stem = 'VirtualChat-2.6.13-preview.2-win-x64'
+$stem = 'VirtualChat-2.6.13-preview.3-win-x64'
 $out = Join-Path $PSScriptRoot 'artifacts'
 $publish = Join-Path $out 'win-x64'
 function Test-VirtualChat([string]$dir) {
@@ -20,8 +20,11 @@ if (Test-Path $publish) { Move-Item $publish (Join-Path $out ('previous-' + [gui
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 $icon = Join-Path $out 'VirtualChat.ico'
 [IO.File]::WriteAllBytes($icon,[Convert]::FromBase64String([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'app.ico.b64'))))
+& (Join-Path $PSScriptRoot "native/build.ps1") -Out $out
 dotnet publish src/VirtualChat.Windows/VirtualChat.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 "-p:ApplicationIcon=$icon" -o $publish
 if ($LASTEXITCODE -ne 0 -or !(Test-Path "$publish/voice_worker.py")) { throw 'WinUI build failed' }
+Copy-Item (Join-Path $out "vc_input_dsp.dll") $publish
+Copy-Item (Join-Path $PSScriptRoot "native/RNNoise-*.txt") $publish
 if ($Smoke) { Test-VirtualChat $publish }
 if (!$Package) { return }
 if (!$Iscc) {

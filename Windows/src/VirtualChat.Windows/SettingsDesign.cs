@@ -113,6 +113,7 @@ public sealed partial class MainWindow
         MemoryGroup.Children.Remove(Persona);
         Add("人设","\uE77B","提示词 角色",Fields(nameBox,Persona));
         Add("个人资料","\uE779","个人信息",Fields(profileBox));
+        BuildRecall();
         Add("长期记忆","\uE8F1","陪聊 会话摘要 偏好 memory",MemoryGroup);
         Group("声音");
         VoiceGroup.Children.Remove(Recognizer);VoiceGroup.Children.Remove(CloudVoice);VoiceGroup.Children.Remove(CloudKey);
@@ -180,6 +181,9 @@ public sealed partial class MainWindow
         {
             nameBox.Text=prefs.Name;profileBox.Text=prefs.Profile;fillImage.IsChecked=prefs.Fill;opacityBar.Value=prefs.Opacity*100;
             tintBox.Text=prefs.Tint is int n?$"#{n:X6}":"";
+            autoMemory.IsOn=prefs.AutoMemory;allowRecall.IsOn=prefs.RecallScopes.Contains(RecallScope);
+            allowRecall.Header=$"允许 {config.Account} · {new Uri(config.BaseURL).Host} 使用自动记忆";
+            recallPreview.Text=ReadRecall(null);
             FillShortcuts(prefs);SelectMark(prefs.Mark);
             zoneBox.SelectedIndex=1+zones.FindIndex(x=>x.Id==prefs.TimeZone);
             nightMute.IsOn=prefs.NightMute;
@@ -209,13 +213,15 @@ public sealed partial class MainWindow
                 throw new ArgumentException("色调应为 6 位十六进制颜色。");
             if(active!=null) throw new InvalidOperationException("请先等待当前回复完成。");
             var shortcuts=ReadShortcuts();
+            var scopes=prefs.RecallScopes.ToHashSet();
+            if(allowRecall.IsOn)scopes.Add(RecallScope);else scopes.Remove(RecallScope);
             var next=Connection();
             if (next.Model.Length>0 || ApiKey.Password.Length>0 || config.Model.Length>0)
             {
                 settingsStore.Save(next,ApiKey.Password);
                 config=next;ListProfiles();
             }
-            prefs=prefs with { Shortcuts=shortcuts, Name=nameBox.Text.Trim(), Profile=profileBox.Text, Mark=pendingMark,
+            prefs=prefs with { AutoMemory=autoMemory.IsOn,RecallScopes=scopes.ToArray(),Shortcuts=shortcuts, Name=nameBox.Text.Trim(), Profile=profileBox.Text, Mark=pendingMark,
                 TimeZone=zoneBox.SelectedIndex>0 ? zones[zoneBox.SelectedIndex-1].Id:"",
                 Tint=tint.Length==0?null:Convert.ToInt32(tint,16), Fill=fillImage.IsChecked==true,
                 Opacity=opacityBar.Value/100, Theme=Theme.SelectedIndex,NightMute=nightMute.IsOn,

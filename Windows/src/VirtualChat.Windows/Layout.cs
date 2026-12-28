@@ -314,7 +314,7 @@ public sealed partial class MainWindow
         var stackPanel11 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         var button18 = new Button { Content = "＋", FontSize = 18, Style = Resource<Style>("SubtleButtonStyle"), Padding = new Thickness(7,0,7,0) };
         button18.Click += Attach;
-        ToolTipService.SetToolTip(button18, "添加或拖入文本、PNG、BMP、JPEG");
+        ToolTipService.SetToolTip(button18, "添加或拖入文本、代码、PDF、静态图片");
         AutomationProperties.SetName(button18, "添加文件");
         stackPanel11.Children.Add(button18);
         var button19 = new Button { Style = Resource<Style>("SubtleButtonStyle"), Padding = new Thickness(7,0,7,0) };

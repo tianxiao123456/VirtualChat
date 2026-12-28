@@ -25,6 +25,12 @@ public sealed partial class MainWindow
             await Task.Delay(3200);
         }
         await Gallery("welcome");
+        using(var dsp=new CaptureFilter())
+        {
+            float[] input=new float[3200];input[0]=.5f;
+            var (clean,dry)=dsp.Filter(input);
+            Check(dry.Length==input.Length && dry[340]==.5f && clean.All(float.IsFinite),"RNNoise paired 340-sample delay");
+        }
         var v = new ApiSettings("https://example.com/v1","fixture");
         settingsStore.Save(v,"test-fixture-only");
         Check(settingsStore.LoadKey(v) == "test-fixture-only" && settingsStore.LoadKey(v with {Account="second"}) == "", "DPAPI scopes");

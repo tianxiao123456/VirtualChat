@@ -127,6 +127,29 @@ using(var session=new PluginSession(plugin,"fixture",new McpFixture()))
     var result=await session.Call(tool,JsonSerializer.SerializeToElement(new{message="hello"}),default);
     Check(result=="hello","MCP SSE result");
 }
+var profileChat=SavedConversation.Empty() with {Messages=[
+    ChatMessage.Create("user","我喜欢简短回复。下次更新项目。"),
+    ChatMessage.Create("user","记住 password: secret。我的秘密不要保存。"),
+    new ChatMessage(Guid.NewGuid(),"user","请看附件",[attach]),
+    ChatMessage.Create("assistant","已保存笔记。") ]};
+var memoryFixture=Recall.Context([profileChat],new(),null);
+Check(memoryFixture.Contains("偏好与约束") && memoryFixture.Contains("未核实") && !memoryFixture.Contains("secret") && !memoryFixture.Contains("fixture body") && !memoryFixture.Contains("我的秘密"),"cross-chat memory filtering");
+Check(Recall.Context([profileChat],new(),profileChat.Id)=="" && Recall.Context([profileChat],new(){AutoMemory=false},null)=="","memory excludes active chat and disabled state");
+Check(Recall.Context([profileChat],new(){ClearedThrough=new(){[profileChat.Id]=4}},null)=="","memory clear boundary");
+var pdfPath=Path.GetTempFileName();
+try
+{
+    using var pdf=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
+    var page=pdf.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+    var font=pdf.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+    page.AddText("VirtualChat",14,new UglyToad.PdfPig.Core.PdfPoint(12,50),font);
+    File.WriteAllBytes(pdfPath,pdf.Build());
+    Check(Imports.Pdf(pdfPath).Text=="VirtualChat","extract PDF text");
+    using var longPdf=new UglyToad.PdfPig.Writer.PdfDocumentBuilder();for(int i=0;i<25;i++)longPdf.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+    File.WriteAllBytes(pdfPath,longPdf.Build());
+    Reject(()=>Imports.Pdf(pdfPath),"PDF maximum 24 pages");
+}
+finally{File.Delete(pdfPath);}
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {

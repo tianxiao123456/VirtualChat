@@ -220,7 +220,7 @@ public sealed partial class MainWindow : Window
         {
             var picker = new FileOpenPicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-            foreach (string ext in new[] { ".txt", ".md", ".json", ".csv", ".log", ".cs", ".py", ".js", ".swift", ".jpeg", ".jpg", ".png", ".bmp" }) picker.FileTypeFilter.Add(ext);
+            foreach (string ext in (Imports.Text+" "+Imports.Images+" pdf").Split(' ').Select(x=>"."+x)) picker.FileTypeFilter.Add(ext);
             var files=await picker.PickMultipleFilesAsync();
             if(files.Count>0)await IncludeFiles(target,files);
         }
@@ -232,7 +232,7 @@ public sealed partial class MainWindow : Window
         if (Store == null) return;
         var dialog = new ContentDialog {
             XamlRoot = Root.XamlRoot, Title = "上下文预览", CloseButtonText = "完成",
-            Content = draft.Preview(Store.Selected, working && !RemoteWork, prefs.Summary) + (working ? "" : $"\n人设 {prefs.Persona.Length} 字符 · 偏好 {prefs.Memory.Length} 字符")
+            Content = draft.Preview(Store.Selected, working && !RemoteWork, prefs.Summary) + (working ? "" : $"\n人设 {prefs.Persona.Length} 字符 · 偏好 {prefs.Memory.Length} 字符 · 自动记忆 {(prefs.RecallScopes.Contains(RecallScope)?ReadRecall(Store.Selected.Id).Length:0)} 字符")
         };
         await dialog.ShowAsync();
     }
@@ -271,10 +271,11 @@ public sealed partial class MainWindow : Window
             var display = AppendBubble("assistant", "");
             var input = store.Selected with { Messages = next };
             var context = prefs.Summary ? ConversationMemory.Context(input) : (Messages: (IReadOnlyList<ChatMessage>)next.TakeLast(24).ToArray(), Summary: (string?)null);
+            var recall=!working && prefs.AutoMemory && prefs.RecallScopes.Contains(RecallScope) ? ReadRecall(selected.Id):"";
             var answer = new System.Text.StringBuilder();
             await foreach (var chunk in api.Reply(EffectiveSettings, settingsStore.LoadKey(config), context.Messages,
                 working ? "你是工作助手。只能参考用户提供的附件。不要声称操作过设备或执行过命令。" : prefs.Persona,
-                conversationMemory: context.Summary, userMemory: working ? null : (prefs.Profile+"\n"+prefs.Memory).Trim(), cancellation: token.Token, work: working))
+                conversationMemory: context.Summary, userMemory: working ? null : (prefs.Profile+"\n"+prefs.Memory+"\n"+recall).Trim(), cancellation: token.Token, work: working))
             {
                 answer.Append(chunk);
                 display.Text = answer.ToString();

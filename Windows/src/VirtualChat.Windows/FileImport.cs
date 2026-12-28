@@ -13,8 +13,8 @@ public sealed partial class MainWindow
     {
         if(input.Size>20*1024*1024)throw new InvalidDataException("图片超过 20 MiB。");
         var decoder=await BitmapDecoder.CreateAsync(input);
-        if((long)decoder.PixelWidth*decoder.PixelHeight>50000000)throw new InvalidDataException("图片尺寸过大。");
-        var ratio=Math.Min(1,1536d/Math.Max(decoder.OrientedPixelWidth,decoder.OrientedPixelHeight));
+        if(decoder.FrameCount!=1 || decoder.PixelWidth>32768 || decoder.PixelHeight>32768 || (long)decoder.PixelWidth*decoder.PixelHeight>48000000)throw new InvalidDataException("图片尺寸过大。");
+        var ratio=Math.Min(1,1280d/Math.Max(decoder.OrientedPixelWidth,decoder.OrientedPixelHeight));
         uint w=Math.Max(1,(uint)(decoder.PixelWidth*ratio)),h=Math.Max(1,(uint)(decoder.PixelHeight*ratio));
         var pixels=await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Ignore,
             new BitmapTransform {ScaledWidth=w,ScaledHeight=h},ExifOrientationMode.RespectExifOrientation,ColorManagementMode.ColorManageToSRgb);
@@ -36,12 +36,16 @@ public sealed partial class MainWindow
         foreach(var item in items)
         {
             if(item is not StorageFile file)throw new InvalidDataException("请拖入文件。");
-            if(file.FileType.ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".bmp")
+            Imports.ValidateSource(file.Path);
+            var ext=file.FileType.TrimStart('.').ToLowerInvariant();
+            if(ext=="pdf")pending.AddSnapshot(await Task.Run(()=>Imports.Pdf(file.Path)));
+            else if(Imports.Images.Split(' ').Contains(ext))
             {
                 using var input=await file.OpenReadAsync();
                 pending.AddJpeg(Path.ChangeExtension(file.Name,".jpg"),await NormalizePicture(input));
             }
-            else pending.AddTextFile(file.Path);
+            else if(Imports.Text.Split(' ').Contains(ext))pending.AddTextFile(file.Path);
+            else throw new InvalidDataException("请选择文本、代码、PDF 或静态图片。");
         }
         if(target!=draft)return;
         ChatAttachment.Validate([..draft.Files,..pending.Files]);
