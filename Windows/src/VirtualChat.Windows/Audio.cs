@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         SettingsPanel.Visibility = ChatPanel.Visibility = Actions.Visibility = Visibility.Collapsed;
         StudioPanel.Visibility = Visibility.Visible;
         SelectPage(route);
-        PageTitle.Text = route switch { "call" => "语音通话", "extensions" => "扩展", "tts" => "文字转语音", _ => "音频库" };
+        PageTitle.Text = route switch { "call" => "语音通话", "extensions" => "扩展", "tts" => "语音工作室", _ => "音频库" };
         SpeechPanel.Visibility = route == "tts" ? Visibility.Visible : Visibility.Collapsed;
         CallPanel.Visibility = route == "call" ? Visibility.Visible : Visibility.Collapsed;
         Library.Visibility = route == "audio" ? Visibility.Visible : Visibility.Collapsed;
@@ -87,7 +87,7 @@ public sealed partial class MainWindow
         CancelPlayback();
         using var request = new CancellationTokenSource();
         generation = request;
-        if (ChatPanel.Visibility == Visibility.Visible) { CancelButton.Visibility = Visibility.Visible; ReadReplies.Visibility = Visibility.Collapsed; }
+        if (ChatPanel.Visibility == Visibility.Visible) { CancelButton.Visibility = Visibility.Visible; readRow.Visibility = Visibility.Collapsed; }
         try
         {
             StudioStatus.Text = Status.Text = "正在生成语音…";
@@ -104,7 +104,7 @@ public sealed partial class MainWindow
             if (generation == request)
             {
                 generation = null;
-                if (active == null) { CancelButton.Visibility = Visibility.Collapsed; ReadReplies.Visibility = working ? Visibility.Collapsed : Visibility.Visible; }
+                if (active == null) { CancelButton.Visibility = Visibility.Collapsed; readRow.Visibility = working ? Visibility.Collapsed : Visibility.Visible; }
             }
         }
     }

@@ -101,9 +101,9 @@ public sealed partial class MainWindow : Window
             Actions.Visibility = Visibility.Visible;
             WorkTools.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
             ChooseModel.IsEnabled = !working || RemoteWork;
-            ReadReplies.Visibility = !working && active == null ? Visibility.Visible : Visibility.Collapsed;
+            readRow.Visibility = !working && active == null ? Visibility.Visible : Visibility.Collapsed;
             PageTitle.Text = working ? "工作区" : "会客室";
-            Composer.PlaceholderText = RemoteWork ? "向工作模型提问…" : working ? "记录工作想法…" : "给 VirtualChat 发消息…";
+            Composer.PlaceholderText = RemoteWork ? "向工作模型提问…" : working ? "描述想完成的工作…" : "给小绿发消息…";
             string action = working && !RemoteWork ? "保存工作记录到本机" : "发送消息";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Send, action);
             ToolTipService.SetToolTip(Send, action);
@@ -123,6 +123,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var selected = store.Selected;
+            conversationName.Text=selected.Title;
             var rows = store.Search(SearchBox.Text).Where(x => x.Messages.Count > 0).ToArray();
             History.ItemsSource = rows;
             History.SelectedItem = rows.FirstOrDefault(x => x.Id == selected.Id);
@@ -134,9 +135,7 @@ public sealed partial class MainWindow : Window
             Messages.Children.Clear();
             foreach (var m in selected.Messages)
                 AddMessage(m);
-            if (selected.Messages.Count == 0) Messages.Children.Add(new TextBlock {
-                Text = working ? RemoteWork ? "想一起处理什么任务？" : "记下工作想法，或选择项目文件" : "今天想聊点什么？",
-                FontSize = 24, Opacity = .72, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0,96,0,0) });
+            if (selected.Messages.Count == 0) Messages.Children.Add(Welcome());
             ConversationScroll.ChangeView(null, ConversationScroll.ScrollableHeight, null, true);
         }
         finally { updating = false; }
@@ -144,12 +143,28 @@ public sealed partial class MainWindow : Window
 
     private TextBlock AppendBubble(string role, string text)
     {
-        var body = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 16, IsTextSelectionEnabled = true };
-        Messages.Children.Add(new Border {
-            Child = body, Padding = new Thickness(14,10,14,10), CornerRadius = new CornerRadius(17), MaxWidth = 650,
-            HorizontalAlignment = role == "user" ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Background = Resource<Brush>("CardBackgroundFillColorDefaultBrush")
-        });
+        var mine=role=="user";
+        var body = new TextBlock { Text=text,TextWrapping=TextWrapping.Wrap,FontSize=14,LineHeight=20,IsTextSelectionEnabled=true };
+        var group=new StackPanel { Spacing=5, MaxWidth=Math.Clamp(Root.ActualWidth-sideWidth.Width.Value-160,260,625) };
+        var label=Label(mine ? "你" : Character+" · AI",11,true);
+        label.Foreground=quiet;
+        label.HorizontalAlignment=mine?HorizontalAlignment.Right:HorizontalAlignment.Left;
+        group.Children.Add(label);
+        var bubble=Card(body,18,0);bubble.Padding=new Thickness(15,10,15,10);
+        bubble.Background=mine?userColor:surface;bubble.BorderThickness=new Thickness(0);
+        group.Children.Add(bubble);
+        if (mine)
+        {
+            var receipt=Label("已发送",10);receipt.Foreground=quiet;receipt.HorizontalAlignment=HorizontalAlignment.Right;
+            group.Children.Add(receipt);group.HorizontalAlignment=HorizontalAlignment.Right;
+            Messages.Children.Add(group);
+        }
+        else
+        {
+            var avatar=Mark(34);avatar.VerticalAlignment=VerticalAlignment.Top;
+            var line=Row(11,avatar,group);line.HorizontalAlignment=HorizontalAlignment.Left;
+            Messages.Children.Add(line);
+        }
         return body;
     }
 
@@ -231,7 +246,7 @@ public sealed partial class MainWindow : Window
         using var token = new CancellationTokenSource();
         active = token;
         Send.IsEnabled = Online.IsEnabled = false;
-        ReadReplies.Visibility = Visibility.Collapsed;
+        readRow.Visibility = Visibility.Collapsed;
         CancelButton.Visibility = Visibility.Visible;
         try
         {
@@ -257,7 +272,7 @@ public sealed partial class MainWindow : Window
             var answer = new System.Text.StringBuilder();
             await foreach (var chunk in api.Reply(EffectiveSettings, settingsStore.LoadKey(config), context.Messages,
                 working ? "你是工作助手。只能参考用户提供的附件。不要声称操作过设备或执行过命令。" : prefs.Persona,
-                conversationMemory: context.Summary, userMemory: working ? null : prefs.Memory, cancellation: token.Token, work: working))
+                conversationMemory: context.Summary, userMemory: working ? null : (prefs.Profile+"\n"+prefs.Memory).Trim(), cancellation: token.Token, work: working))
             {
                 answer.Append(chunk);
                 display.Text = answer.ToString();
@@ -269,7 +284,7 @@ public sealed partial class MainWindow : Window
             store.UpdateMessages(selected.Id, next);
             store.CompactMemory(selected.Id);
             Status.Text = "已就绪";
-            if (!working && prefs.ReadReplies && ChatPanel.Visibility == Visibility.Visible) StartSpeech(answer.ToString());
+            if (!working && prefs.ReadReplies && !(prefs.NightMute && prefs.Night(DateTimeOffset.Now)) && ChatPanel.Visibility == Visibility.Visible) StartSpeech(answer.ToString());
         }
         catch (OperationCanceledException) { Status.Text = "已取消"; }
         catch (Exception ex) { Status.Text = ex.Message; }
@@ -278,7 +293,7 @@ public sealed partial class MainWindow : Window
             active = null;
             Online.IsEnabled = true;
             CancelButton.Visibility = generation == null ? Visibility.Collapsed : Visibility.Visible;
-            ReadReplies.Visibility = working || generation != null ? Visibility.Collapsed : Visibility.Visible;
+            readRow.Visibility = working || generation != null ? Visibility.Collapsed : Visibility.Visible;
             try { Refresh(); } catch (Exception ex) { Status.Text = ex.Message; }
         }
     }

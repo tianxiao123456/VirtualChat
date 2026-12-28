@@ -32,7 +32,8 @@ public sealed partial class MainWindow
     private TextBlock ModelLabel = null!;
     private Button Send = null!;
     private Button CancelButton = null!;
-    private CheckBox ReadReplies = null!;
+    private StackPanel readRow = null!;
+    private ToggleSwitch ReadReplies = null!;
     private TextBlock Status = null!;
     private ScrollViewer SettingsPanel = null!;
     private TextBox SettingsQuery = null!;
@@ -100,91 +101,75 @@ public sealed partial class MainWindow
 
     private void InitializeComponent()
     {
-        Root = new Grid { Background = Resource<Brush>("ApplicationPageBackgroundThemeBrush") };
-        var columnDefinition1 = new ColumnDefinition { Width = new GridLength(245) };
-        Root.ColumnDefinitions.Add(columnDefinition1);
-        var columnDefinition2 = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
-        Root.ColumnDefinitions.Add(columnDefinition2);
-        Backdrop = new Image { Opacity = 0.16, Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
-        Grid.SetColumnSpan(Backdrop, 2);
+        backdropPaint.StartPoint = new global::Windows.Foundation.Point(.4,0);
+        backdropPaint.EndPoint = new global::Windows.Foundation.Point(.6,1);
+        Root = new Grid { Background = backdropPaint, RequestedTheme = ElementTheme.Dark };
+        sideWidth = new ColumnDefinition { Width = new GridLength(205) };
+        Root.ColumnDefinitions.Add(sideWidth);
+        Root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Backdrop = new Image { Opacity=.17, IsHitTestVisible=false, HorizontalAlignment=HorizontalAlignment.Right, VerticalAlignment=VerticalAlignment.Bottom };
+        Grid.SetColumn(Backdrop,1);
         Root.Children.Add(Backdrop);
-        var border1 = new Border { Background = Resource<Brush>("CardBackgroundFillColorDefaultBrush"), BorderBrush = Resource<Brush>("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(0,0,1,0), Padding = new Thickness(16,20,16,20) };
         var grid2 = new Grid();
-        var rowDefinition1 = new RowDefinition { Height = GridLength.Auto };
-        grid2.RowDefinitions.Add(rowDefinition1);
-        var rowDefinition2 = new RowDefinition { Height = GridLength.Auto };
-        grid2.RowDefinitions.Add(rowDefinition2);
-        var rowDefinition3 = new RowDefinition { Height = new GridLength(1, GridUnitType.Star) };
-        grid2.RowDefinitions.Add(rowDefinition3);
-        var rowDefinition4 = new RowDefinition { Height = GridLength.Auto };
-        grid2.RowDefinitions.Add(rowDefinition4);
-        var stackPanel1 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0,6,0,22) };
-        var border2 = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(21), Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 106, 151, 124)) };
-        var fontIcon1 = new FontIcon { Glyph = "", FontSize = 23, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
-        border2.Child = fontIcon1;
-        stackPanel1.Children.Add(border2);
-        var textBlock1 = new TextBlock { Text = "VirtualChat", FontSize = 23, FontWeight = Microsoft.UI.Text.FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-        stackPanel1.Children.Add(textBlock1);
-
-        grid2.Children.Add(stackPanel1);
-        var stackPanel2 = new StackPanel { Spacing = 4 };
-        var textBlock2 = new TextBlock { Text = "工作室", Opacity = 0.55, Margin = new Thickness(6,0,0,8) };
-        stackPanel2.Children.Add(textBlock2);
-        var button1 = new Button { Content = "陪聊", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Tag = "chat", CornerRadius = new CornerRadius(10) };
-        button1.Click += Navigate;
-        stackPanel2.Children.Add(button1);
-        var button2 = new Button { Content = "语音通话", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Tag = "call", CornerRadius = new CornerRadius(10) };
-        button2.Click += Navigate;
-        stackPanel2.Children.Add(button2);
-        var button3 = new Button { Content = "工作", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Tag = "work", CornerRadius = new CornerRadius(10) };
-        button3.Click += Navigate;
-        stackPanel2.Children.Add(button3);
-        var button4 = new Button { Content = "扩展", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Tag = "extensions", CornerRadius = new CornerRadius(10) };
-        button4.Click += Navigate;
-        stackPanel2.Children.Add(button4);
-        var button5 = new Button { Content = "文字转语音", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Tag = "tts", CornerRadius = new CornerRadius(10) };
-        button5.Click += Navigate;
-        stackPanel2.Children.Add(button5);
-        var button6 = new Button { Content = "音频库", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Tag = "audio", CornerRadius = new CornerRadius(10) };
-        button6.Click += Navigate;
-        stackPanel2.Children.Add(button6);
-        Grid.SetRow(stackPanel2, 1);
-
+        grid2.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        grid2.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        grid2.RowDefinitions.Add(new RowDefinition { Height=new GridLength(1, GridUnitType.Star) });
+        grid2.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        var top = new Grid { Height=44 };
+        var collapse=Tool("\uE700","隐藏边栏",(_,_)=>{hideSide=true;UpdateRail();PlaceArtwork();});
+        collapse.HorizontalAlignment=HorizontalAlignment.Right;
+        top.Children.Add(collapse);
+        var brand=Row(11,Mark(42),Label("VirtualChat",19,true));
+        brand.Margin=new Thickness(6,17,0,19);
+        var logo=new StackPanel { Children={top,brand} };
+        grid2.Children.Add(logo);
+        var stackPanel2 = new StackPanel();
+        var category=Label("工作室",11,true);
+        category.Foreground=quiet;
+        category.Margin=new Thickness(5,0,0,3);
+        stackPanel2.Children.Add(category);
+        void Route(string route,string text,string glyph)
+        {
+            var b=new Button { Content=Row(10,Symbol(glyph,15),Label(text,13,true)), HorizontalAlignment=HorizontalAlignment.Stretch,
+                HorizontalContentAlignment=HorizontalAlignment.Left, Tag=route, Height=32 };
+            Bare(b); b.Padding=new Thickness(11,0,6,0); b.CornerRadius=new CornerRadius(8);
+            AutomationProperties.SetName(b,text);
+            b.Click+=Navigate;
+            stackPanel2.Children.Add(b);
+            routes.Add(route,b);
+        }
+        Route("chat","陪聊","\uE8F2"); Route("call","语音通话","\uE717"); Route("work","工作","\uE821");
+        Route("extensions","扩展","\uEA86"); Route("tts","文字转语音","\uE9D9"); Route("audio","音频库","\uE8B7");
+        Grid.SetRow(stackPanel2,1);
         grid2.Children.Add(stackPanel2);
-        var grid3 = new Grid { Margin = new Thickness(0,24,0,0) };
-        var rowDefinition5 = new RowDefinition { Height = GridLength.Auto };
-        grid3.RowDefinitions.Add(rowDefinition5);
-        var rowDefinition6 = new RowDefinition { Height = GridLength.Auto };
-        grid3.RowDefinitions.Add(rowDefinition6);
-        var rowDefinition7 = new RowDefinition { Height = new GridLength(1, GridUnitType.Star) };
-        grid3.RowDefinitions.Add(rowDefinition7);
-        var grid4 = new Grid();
-        var textBlock3 = new TextBlock { Text = "最近对话", Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center };
-        grid4.Children.Add(textBlock3);
-        var button7 = new Button { Content = "+", HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(10) };
-        button7.Click += NewConversation;
-        ToolTipService.SetToolTip(button7, "新对话");
-        grid4.Children.Add(button7);
-        grid3.Children.Add(grid4);
-        SearchBox = new TextBox { PlaceholderText = "搜索对话", Margin = new Thickness(0,6,0,8), CornerRadius = new CornerRadius(10) };
-        Grid.SetRow(SearchBox, 1);
-        SearchBox.TextChanged += SearchChanged;
-        grid3.Children.Add(SearchBox);
-        History = new ListView { DisplayMemberPath = "Title" };
-        Grid.SetRow(History, 2);
-        History.SelectionChanged += SelectConversation;
-        grid3.Children.Add(History);
-        Grid.SetRow(grid3, 2);
-        grid2.Children.Add(grid3);
-        var stackPanel3 = new StackPanel { Spacing = 9 };
-        var textBlock4 = new TextBlock { Text = "Windows   ·   2.6.13 预览版", Opacity = 0.55, FontSize = 12 };
-        stackPanel3.Children.Add(textBlock4);
+        var grid3 = historyPane = new Grid { Margin=new Thickness(0,9,0,0) };
+        grid3.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        grid3.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        grid3.RowDefinitions.Add(new RowDefinition { Height=new GridLength(1,GridUnitType.Star) });
+        recent=Label("最近对话",11,true); recent.Foreground=quiet;recent.Margin=new Thickness(5,0,0,0);
+        var add=Tool("\uE710","新对话",NewConversation);add.HorizontalAlignment=HorizontalAlignment.Right;add.Width=24;
+        grid3.Children.Add(new Grid { Children={recent,add} });
+        SearchBox=new TextBox { PlaceholderText="搜索对话", BorderThickness=new Thickness(0), FontSize=11, Background=Ink(0,0), Padding=new Thickness(24,4,4,4), MinHeight=26 };
+        SearchBox.TextChanged+=SearchChanged;
+        var magnify=Symbol("\uE721",11);magnify.HorizontalAlignment=HorizontalAlignment.Left;magnify.Margin=new Thickness(7,0,0,0);magnify.IsHitTestVisible=false;
+        var searchRow=new Grid { Children={SearchBox,magnify} };
+        Grid.SetRow(searchRow,1);grid3.Children.Add(searchRow);
+        History = new ListView { DisplayMemberPath="Title", FontSize=12 };
+        Grid.SetRow(History,2);History.SelectionChanged+=SelectConversation;
+        grid3.Children.Add(History); Grid.SetRow(grid3,2); grid2.Children.Add(grid3);
+        var stackPanel3 = new StackPanel { Spacing = 5,Padding=new Thickness(5,0,5,6) };
+        stackPanel3.Children.Add(new Border { Height=1,Background=line,Margin=new Thickness(0,4,0,3) });
+        bankState=Label("安装声库",11,true);
+        var dot=new Microsoft.UI.Xaml.Shapes.Ellipse { Width=7,Height=7,Fill=accent };
+        var bank=new Button { Content=Row(7,dot,bankState) };Bare(bank);bank.Click+=VoiceSettings;
+        stackPanel3.Children.Add(bank);
         var grid5 = new Grid { ColumnSpacing = 6 };
         var columnDefinition3 = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
         grid5.ColumnDefinitions.Add(columnDefinition3);
         var columnDefinition4 = new ColumnDefinition { Width = GridLength.Auto };
         grid5.ColumnDefinitions.Add(columnDefinition4);
         var button8 = new Button { Content = "设置", Tag = "settings", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(10) };
+        Bare(button8); button8.Content=Row(10,Symbol("\uE713",14),Label("设置",13,true));
         button8.Click += Navigate;
         grid5.Children.Add(button8);
         var button9 = new Button { CornerRadius = new CornerRadius(16), Padding = new Thickness(10,5,10,5), MaxWidth = 126 };
@@ -194,6 +179,8 @@ public sealed partial class MainWindow
         UsageBadge = new TextBlock { Text = "0", FontSize = 13 };
         stackPanel4.Children.Add(UsageBadge);
         button9.Content = stackPanel4;
+        button9.Background=hover;button9.BorderThickness=new Thickness(0);button9.MinHeight=26;
+        UsageBadge.FontSize=12;
         UsageFlyout = new Flyout { Placement = FlyoutPlacementMode.Right };
         var stackPanel5 = new StackPanel { Width = 230, Spacing = 8 };
         var textBlock6 = new TextBlock { Text = "用量统计", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
@@ -221,19 +208,21 @@ public sealed partial class MainWindow
         Grid.SetRow(stackPanel3, 3);
 
         grid2.Children.Add(stackPanel3);
-        border1.Child = grid2;
-        Grid.SetColumn(border1, 0);
-        Root.Children.Add(border1);
-        var grid6 = new Grid { Padding = new Thickness(28,20,28,20) };
-        var rowDefinition8 = new RowDefinition { Height = GridLength.Auto };
-        grid6.RowDefinitions.Add(rowDefinition8);
-        var rowDefinition9 = new RowDefinition { Height = new GridLength(1, GridUnitType.Star) };
-        grid6.RowDefinitions.Add(rowDefinition9);
-        var grid7 = new Grid { Margin = new Thickness(0,0,0,16) };
-        PageTitle = new TextBlock { Text = "会客室", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 27, VerticalAlignment = VerticalAlignment.Center };
-        grid7.Children.Add(PageTitle);
-        var stackPanel6 = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        Actions = new Button { Content = "对话选项", CornerRadius = new CornerRadius(12) };
+        var foot=Label("非官方 AI 同人伙伴",10);foot.Foreground=quiet;
+        stackPanel3.Children.Add(foot);
+        side=Card(grid2,19,9);side.Padding=new Thickness(9,0,9,6);side.Background=rail;side.Margin=new Thickness(8,8,0,8);
+        Root.Children.Add(side);
+        var grid6=new Grid();
+        grid6.RowDefinitions.Add(new RowDefinition { Height=new GridLength(52) });
+        grid6.RowDefinitions.Add(new RowDefinition { Height=new GridLength(1,GridUnitType.Star) });
+        var grid7=new Grid { Background=toolbar,BorderBrush=line,BorderThickness=new Thickness(0,0,0,1) };
+        titleArea=new Grid();
+        PageTitle=Label("会客室",15,true);
+        showSide=Tool("\uE700","显示边栏",(_,_)=>{hideSide=false;UpdateRail();PlaceArtwork();});
+        var heading=Row(8,showSide,PageTitle);heading.Margin=new Thickness(20,0,0,0);
+        titleArea.Children.Add(heading); grid7.Children.Add(titleArea);
+        var stackPanel6=Row(2);
+        Actions = Tool("\uE712","对话操作",(_,_)=>{});
         var menuFlyout1 = new MenuFlyout();
         var menuFlyoutItem1 = new MenuFlyoutItem { Text = "重命名" };
         menuFlyoutItem1.Click += Rename;
@@ -250,15 +239,15 @@ public sealed partial class MainWindow
         menuFlyoutItem4.Click += DeleteConversation;
         menuFlyout1.Items.Add(menuFlyoutItem4);
         Actions.Flyout = menuFlyout1;
-        stackPanel6.Children.Add(Actions);
-        var button12 = new Button { Content = "新对话", CornerRadius = new CornerRadius(12) };
-        button12.Click += NewConversation;
-        stackPanel6.Children.Add(button12);
-        var button13 = new Button { Content = "设置", Tag = "settings", CornerRadius = new CornerRadius(12) };
-        button13.Click += Navigate;
-        stackPanel6.Children.Add(button13);
-
-        grid7.Children.Add(stackPanel6);
+        var newChat=Tool("\uE70F","新对话",NewConversation);
+        var toggleTheme=Tool("\uE793","切换外观",(_,_)=>Theme.SelectedIndex=Root.ActualTheme==ElementTheme.Dark?1:2);
+        var gear=Tool("\uE713","设置",(_,_)=>OpenSettings(""));
+        stackPanel6.Children.Add(newChat);stackPanel6.Children.Add(Actions);
+        stackPanel6.Children.Add(toggleTheme);stackPanel6.Children.Add(gear);
+        toolGroup=Card(stackPanel6,19,0);toolGroup.Padding=new Thickness(3,0,3,0);
+        toolGroup.Background=hover;toolGroup.HorizontalAlignment=HorizontalAlignment.Right;
+        toolGroup.VerticalAlignment=VerticalAlignment.Center;toolGroup.Margin=new Thickness(0,0,10,0);
+        grid7.Children.Add(toolGroup);
         grid6.Children.Add(grid7);
         ChatPanel = new Grid();
         var rowDefinition10 = new RowDefinition { Height = new GridLength(1, GridUnitType.Star) };
@@ -272,9 +261,16 @@ public sealed partial class MainWindow
 
         ConversationScroll.Content = Messages;
 
-        ChatPanel.Children.Add(ConversationScroll);
+        var strip=new Grid { Height=42,VerticalAlignment=VerticalAlignment.Top, BorderBrush=line,BorderThickness=new Thickness(0,0,0,1) };
+        partner=Label("小松绿",12,true); conversationName=Label("",11);conversationName.Foreground=quiet;conversationName.MaxWidth=310;
+        var header=Row(9,Label("✦",14),partner,conversationName);header.Margin=new Thickness(28,0,0,0);
+        strip.Children.Add(header);
+        ConversationScroll.Margin=new Thickness(27,42,27,0);
+        Messages.Spacing=24;
+        ChatPanel.Children.Add(ConversationScroll);ChatPanel.Children.Add(strip);
         var border3 = new Border { Padding = new Thickness(10), CornerRadius = new CornerRadius(22), Background = Resource<Brush>("CardBackgroundFillColorDefaultBrush"), BorderBrush = Resource<Brush>("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1), MaxWidth = 800, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var stackPanel8 = new StackPanel { Spacing = 8 };
+        border3.Margin=new Thickness(24,12,24,0);border3.Background=surface;border3.BorderBrush=line;
+        var stackPanel8 = new StackPanel { Spacing = 4 };
         WorkTools = new StackPanel { Visibility = Visibility.Collapsed, Orientation = Orientation.Horizontal, Spacing = 6 };
         Workspace = new Button { Content = "选择项目" };
         Workspace.Click += ChooseFolder;
@@ -300,6 +296,7 @@ public sealed partial class MainWindow
         Composer.TextChanged += DraftChanged;
         AutomationProperties.SetName(Composer, "输入消息");
         stackPanel8.Children.Add(Composer);
+        Composer.FontSize=14;Composer.MaxHeight=128;Composer.MinHeight=31;
         var grid9 = new Grid { ColumnSpacing = 4 };
         var columnDefinition5 = new ColumnDefinition { Width = GridLength.Auto };
         grid9.ColumnDefinitions.Add(columnDefinition5);
@@ -351,10 +348,16 @@ public sealed partial class MainWindow
         button22.Click += Dictate;
         AutomationProperties.SetName(button22, "本机听写");
         ToolTipService.SetToolTip(button22, "本机听写");
+        foreach (var control in new[] { button18,button19,button20,button22,ChooseModel }) Bare(control);
+        button18.Foreground=accent;
+        button19.Content=Symbol("\uE77B");
+        ModelLabel.FontSize=13;ModelLabel.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+        ChooseModel.MaxWidth=240;
         grid9.Children.Add(button22);
         Send = new Button { Width = 32, Height = 32, Padding = new Thickness(0), CornerRadius = new CornerRadius(16), Background = Resource<Brush>("TextFillColorPrimaryBrush"), Foreground = Resource<Brush>("ApplicationPageBackgroundThemeBrush"), IsEnabled = false };
         var fontIcon6 = new FontIcon { Glyph = "", FontSize = 16 };
         Send.Content = fontIcon6;
+        Send.BorderThickness=new Thickness(0);Send.Background=accent;Send.Foreground=Ink(0x172118);
         Grid.SetColumn(Send, 3);
         Send.Click += SendMessage;
         AutomationProperties.SetName(Send, "发送");
@@ -364,20 +367,17 @@ public sealed partial class MainWindow
         border3.Child = stackPanel8;
         Grid.SetRow(border3, 1);
         ChatPanel.Children.Add(border3);
-        var grid11 = new Grid { Margin = new Thickness(8,8,8,8), MaxWidth = 800, ColumnSpacing = 10 };
-        var columnDefinition11 = new ColumnDefinition { Width = GridLength.Auto };
-        grid11.ColumnDefinitions.Add(columnDefinition11);
-        var columnDefinition12 = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
-        grid11.ColumnDefinitions.Add(columnDefinition12);
-        CancelButton = new Button { Content = "停止", Visibility = Visibility.Collapsed };
-        CancelButton.Click += Stop;
-        grid11.Children.Add(CancelButton);
-        ReadReplies = new CheckBox { Content = "朗读回复" };
-        ReadReplies.Click += ReadChanged;
-        grid11.Children.Add(ReadReplies);
-        Status = new TextBlock { Text = "已就绪", Opacity = 0.7, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(Status, 1);
-        grid11.Children.Add(Status);
+        var grid11=new Grid { Margin=new Thickness(32,4,32,10), Height=34,MaxWidth=800 };
+        CancelButton=Pill("停止",Stop);CancelButton.Visibility=Visibility.Collapsed;
+        CancelButton.HorizontalAlignment=HorizontalAlignment.Right;
+        ReadReplies=new ToggleSwitch { OnContent="",OffContent="", MinWidth=0,Width=48 };
+        ReadReplies.Toggled+=ReadChanged;
+        readRow=Row(6,Label("朗读回复",11,true),ReadReplies);
+        readRow.HorizontalAlignment=HorizontalAlignment.Right;
+        Status=Label("已就绪",11);Status.Foreground=quiet;
+        var state=Symbol("\uE73E",13);state.Foreground=accent;
+        var statusLine=Row(8,state,Status);statusLine.Margin=new Thickness(0,0,108,0);
+        grid11.Children.Add(statusLine);grid11.Children.Add(readRow);grid11.Children.Add(CancelButton);
         Grid.SetRow(grid11, 2);
         ChatPanel.Children.Add(grid11);
         Grid.SetRow(ChatPanel, 1);
@@ -692,45 +692,11 @@ public sealed partial class MainWindow
         grid6.Children.Add(StudioPanel);
         Grid.SetColumn(grid6, 1);
         Root.Children.Add(grid6);
-        var routes = new[] { button1, button2, button3, button4, button5, button6 };
-        string[] icons = ["\uE8BD","\uE717","\uE821","\uEA86","\uE767","\uE8D6"];
-        for (int i = 0; i < routes.Length; i++)
-        {
-            var route = routes[i];
-            var label = (string)route.Content;
-            AutomationProperties.SetName(route, label);
-            route.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12,
-                Children = { new FontIcon { Glyph = icons[i], FontSize = 16 },
-                    new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } } };
-            route.Style = Resource<Style>("SubtleButtonStyle");
-        }
-        void Highlight()
-        {
-            foreach (var route in routes)
-            {
-                var selected = route.Tag?.ToString() == currentRoute;
-                route.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb((byte)(selected ? 54 : 0), 77, 158, 116));
-            }
-        }
-        updateNavigation = Highlight;
-        Root.ActualThemeChanged += (_,_) => Recolor();
-        void Recolor()
-        {
-            bool dark = Root.ActualTheme == ElementTheme.Dark;
-            Root.Background = new SolidColorBrush(dark ? global::Windows.UI.Color.FromArgb(255, 30, 33, 32)
-                                                       : global::Windows.UI.Color.FromArgb(255, 247, 249, 248));
-            Send.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 48, 120, 87));
-            Send.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
-        }
+        updateNavigation=RefreshNavigation;
+        Root.ActualThemeChanged+=(_,_)=>{Recolor();RefreshNavigation();};
+        Root.SizeChanged+=(_,_)=>{UpdateRail();PlaceArtwork();};
         Recolor();
-        Root.SizeChanged += (_,args) =>
-        {
-            bool narrow = args.NewSize.Width < 850;
-            columnDefinition1.Width = new GridLength(narrow ? 194 : 245);
-            grid6.Padding = new Thickness(narrow ? 12 : 28,16,narrow ? 12 : 28,16);
-            textBlock1.FontSize = narrow ? 18 : 23;
-            button13.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        };
+        ConfigureFrame(titleArea,top);
         this.Content = Root;
         Title = "VirtualChat";
 

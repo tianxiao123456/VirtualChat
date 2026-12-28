@@ -2,7 +2,7 @@ param([switch]$Package,[switch]$Smoke,[string]$Iscc)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if ($env:OS -ne 'Windows_NT') { throw 'Use Windows x64.' }
-$stem = 'VirtualChat-2.6.13-preview.1-win-x64'
+$stem = 'VirtualChat-2.6.13-preview.2-win-x64'
 $out = Join-Path $PSScriptRoot 'artifacts'
 $publish = Join-Path $out 'win-x64'
 function Test-VirtualChat([string]$dir) {

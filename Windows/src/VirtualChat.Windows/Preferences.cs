@@ -21,7 +21,7 @@ public sealed partial class MainWindow
         Persona.Text = prefs.Persona;
         MemoryText.Text = prefs.Memory;
         Theme.SelectedIndex = prefs.Theme;
-        ReadReplies.IsChecked = prefs.ReadReplies;
+        ReadReplies.IsOn = prefs.ReadReplies;
         UseSummary.IsOn = prefs.Summary;
         Voice.SelectedIndex = prefs.Voice;
         Device.SelectedIndex = prefs.Device;
@@ -114,7 +114,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) { OptionStatus.Text = ex.Message; }
     }
-    private void ApplyTheme() => Root.RequestedTheme = (ElementTheme)prefs.ThemeAt(DateTime.Now.Hour);
+    private void ApplyTheme() => Root.RequestedTheme = prefs.Theme == 3 ? prefs.Night(DateTimeOffset.Now) ? ElementTheme.Dark : ElementTheme.Light : (ElementTheme)prefs.Theme;
     private void ThemeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready || Theme.SelectedIndex < 0) return;
@@ -129,18 +129,19 @@ public sealed partial class MainWindow
     }
     private void ReadChanged(object sender, RoutedEventArgs e)
     {
-        prefs = prefs with { ReadReplies = ReadReplies.IsChecked == true };
+        if (!ready) return;
+        prefs = prefs with { ReadReplies = ReadReplies.IsOn == true };
         Persist();
     }
     private void ShowPaths()
     {
         RuntimePath.Text = prefs.Runtime;
         VoicePaths.Text = string.Join("  ·  ",new[] {prefs.Reference,prefs.Checkpoint,prefs.Weights}.Where(File.Exists).Select(x=>Path.GetFileName(x)));
-        Backdrop.Source = File.Exists(prefs.Background) ? new BitmapImage(new Uri(prefs.Background)) : null;
+        SetArtwork();
     }
     private void ClearBackground(object sender,RoutedEventArgs e)
     {
-        prefs = prefs with { Background = "" }; ShowPaths(); Persist();
+        prefs = prefs with { Background = "none" }; ShowPaths(); Persist();
     }
     private void VoiceSettings(object sender,RoutedEventArgs e) => OpenSettings("声音");
     private void InitPicker(object picker) => WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(this));

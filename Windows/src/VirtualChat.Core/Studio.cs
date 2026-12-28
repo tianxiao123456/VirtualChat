@@ -6,12 +6,27 @@ namespace VirtualChat.Core;
 
 public sealed record Preferences
 {
-    public string Persona { get; init; } = "你是 VirtualChat 的虚拟 AI 伙伴，使用自然、友好的语言，不冒充真人。";
+    public string Persona { get; init; } = "你是受小松绿公开角色启发的非官方 AI 伙伴，不是真人。用自然、温和的中文聊天，不编造真人私事。";
     public string Memory { get; init; } = "";
     public bool Summary { get; init; } = true;
     public string WorkModel { get; init; } = "";
     public string CallModel { get; init; } = "";
-    public int Theme { get; init; }
+    public int Theme { get; init; } = 2;
+    public string Name { get; init; } = "小松绿";
+    public bool Fill { get; init; }
+    public double Opacity { get; init; } = .17;
+    public int Mark { get; init; }
+    public int? Tint { get; init; }
+    public bool AutoPlay { get; init; } = true;
+    public bool NightMute { get; init; }
+    public string Profile { get; init; } = "";
+    public string TimeZone { get; init; } = "";
+    public int LocalMinutes(DateTimeOffset now)
+    {
+        var local = string.IsNullOrEmpty(TimeZone) ? now.ToLocalTime() : TimeZoneInfo.ConvertTime(now,TimeZoneInfo.FindSystemTimeZoneById(TimeZone));
+        return local.Hour * 60 + local.Minute;
+    }
+    public bool Night(DateTimeOffset now) => LocalMinutes(now) is < 450 or >= 1080;
     public bool ReadReplies { get; init; }
     public int Voice { get; init; }
     public int Device { get; init; }

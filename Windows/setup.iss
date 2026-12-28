@@ -1,8 +1,8 @@
 [Setup]
 AppId=VirtualChat.Windows
 AppName=VirtualChat
-AppVersion=2.6.13-preview.1
-VersionInfoVersion=2.6.13.1
+AppVersion=2.6.13-preview.2
+VersionInfoVersion=2.6.13.2
 DefaultDirName={localappdata}\Programs\VirtualChat
 DefaultGroupName=VirtualChat
 PrivilegesRequired=lowest
@@ -12,7 +12,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\VirtualChat.Windows.exe
 WizardStyle=modern
 OutputDir=artifacts
-OutputBaseFilename=VirtualChat-2.6.13-preview.1-win-x64-Setup
+OutputBaseFilename=VirtualChat-2.6.13-preview.2-win-x64-Setup
 Compression=lzma2/fast
 SolidCompression=yes
 [Files]
