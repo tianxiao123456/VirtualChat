@@ -88,7 +88,7 @@
                             <Button Grid.Column="1" x:Name="ChooseModel" HorizontalAlignment="Right" Click="ModelSettings" MaxWidth="170" Padding="6,0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="选择模型">
                                 <Grid ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="ModelLabel" TextTrimming="CharacterEllipsis"/><FontIcon Grid.Column="1" Glyph="&#xE70D;" FontSize="10"/></Grid>
                             </Button>
-                            <Button Grid.Column="2" x:Name="Mic" Click="Dictate" Padding="7,0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="本机听写" ToolTipService.ToolTip="本机听写"><FontIcon Glyph="&#xE720;" FontSize="16"/></Button>
+                            <Button Grid.Column="2" Click="Dictate" Padding="7,0" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="本机听写" ToolTipService.ToolTip="本机听写"><FontIcon Glyph="&#xE720;" FontSize="16"/></Button>
                             <Button Grid.Column="3" x:Name="Send" Click="SendMessage" Width="32" Height="32" Padding="0" CornerRadius="16" Background="{ThemeResource TextFillColorPrimaryBrush}" Foreground="{ThemeResource ApplicationPageBackgroundThemeBrush}" AutomationProperties.Name="发送" IsEnabled="False"><FontIcon Glyph="&#xE74A;" FontSize="16"/></Button>
                         </Grid>
                     </StackPanel>
@@ -188,7 +188,7 @@
                     <Border Width="78" Height="78" Background="#538268" CornerRadius="39"><FontIcon Glyph="&#xE91B;" Foreground="White" FontSize="36"/></Border>
                     <ScrollViewer x:Name="Captions" Grid.Row="1"><TextBlock x:Name="Caption" TextAlignment="Center" FontSize="22" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></ScrollViewer>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Grid.Row="2">
-                        <Button x:Name="Connect" Content="开始通话" Click="ToggleCall" Style="{StaticResource AccentButtonStyle}" CornerRadius="20"/>
+                        <Button x:Name="CallConnect" Content="开始通话" Click="ToggleCall" Style="{StaticResource AccentButtonStyle}" CornerRadius="20"/>
                         <ToggleButton x:Name="Muted" Content="静音" Click="ToggleMute"/>
                         <Button Content="打断" Click="Interrupt"/>
                     </StackPanel>

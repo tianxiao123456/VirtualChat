@@ -9,8 +9,12 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         if (LocalSettings.Smoke) UnhandledException += (_, e) => Fail(e.Exception);
-        main = new MainWindow();
-        main.Activate();
+        try
+        {
+            main = new MainWindow();
+            main.Activate();
+        }
+        catch (Exception e) when (LocalSettings.Smoke) { Fail(e); return; }
         if (LocalSettings.Smoke) main.DispatcherQueue.TryEnqueue(async () =>
         {
             try { await main.RunSmoke(); main.Close(); }

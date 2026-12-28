@@ -212,7 +212,7 @@ public sealed partial class MainWindow
         if (connected) { EndCall(); return; }
         if (!ApiPolicy.ValidModel(config.Model)) { StudioStatus.Text = "请先配置连接与模型。"; return; }
         connected = true;
-        Connect.Content = "挂断";
+        CallConnect.Content = "挂断";
         Caption.Text = "已连接 · " + new Uri(config.BaseURL).Host;
         BeginTurn(null);
     }
@@ -229,7 +229,7 @@ public sealed partial class MainWindow
         CancelTurn();
         callHistory.Clear();
         Caption.Text = "通话已结束";
-        Connect.Content = "开始通话";
+        CallConnect.Content = "开始通话";
         StudioStatus.Text = CallText.Text = "";
         speech.Unload();
     }
