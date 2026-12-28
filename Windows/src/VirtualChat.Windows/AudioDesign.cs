@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(autoPlay,"生成后自动播放");
         editor.Children.Add(Split(Label("生成后自动播放"),autoPlay));
         studioVoice=new ComboBox { CornerRadius=new CornerRadius(14),FontSize=13 };
-        foreach(var name in new[]{"Windows 本地语音","第二版 · e4","新版 · e6","自定义声线","Google Cloud"}) studioVoice.Items.Add(name);
+        foreach(var name in new[]{"Windows 本地语音","第二版 · e4","新版 · e6","自定义声线","Google Cloud","Gemini TTS","RVC"}) studioVoice.Items.Add(name);
         AutomationProperties.SetName(studioVoice,"声线版本");
         generateButton=Pill("生成并播放",(s,e)=>{if(generation!=null) Stop(s,e);else Speak(s,e);},true);
         generateButton.MinHeight=38;
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         studioVoice.SelectionChanged+=(_,_)=>{
             if(!ready || studioVoice.SelectedIndex<0 || studioVoice.SelectedIndex==prefs.Voice)return;
             prefs=prefs with {Voice=studioVoice.SelectedIndex};Persist();
-            StudioStatus.Text=prefs.Voice==4?"Google Cloud 会接收朗读文本，可能产生费用。":"✓  已就绪";
+            StudioStatus.Text=prefs.Voice is 4 or 5?"Google 会接收朗读文本，可能产生费用。":"✓  已就绪";
         };
 
         CallPanel=new Grid { Visibility=Visibility.Collapsed, RowSpacing=10 };

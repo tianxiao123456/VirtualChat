@@ -113,6 +113,7 @@ public sealed partial class MainWindow
     private void ShowPaths()
     {
         RuntimePath.Text = prefs.Runtime;
+        rvcInfo.Text=string.Join(" · ",new[]{prefs.RvcRoot,Path.GetFileName(prefs.RvcModel)}.Where(x=>x.Length>0));
         VoicePaths.Text = string.Join("  ·  ",new[] {prefs.Reference,prefs.Checkpoint,prefs.Weights}.Where(File.Exists).Select(x=>Path.GetFileName(x)));
         SetArtwork();
     }
@@ -140,7 +141,7 @@ public sealed partial class MainWindow
         {
             var tag = (string)((Button)sender).Tag;
             var path = tag switch {
-                "runtime" => await Folder(), "image" => await Pick(".jpg",".png",".jpeg"),
+                "runtime" or "rvc-root" => await Folder(), "rvc-model"=>await Pick(".pth"), "image" => await Pick(".jpg",".png",".jpeg"),
                 "bank" => await Pick(".zip"), _ => await Pick("." + tag)
             };
             if (path == null) return;
@@ -151,8 +152,9 @@ public sealed partial class MainWindow
                 OptionStatus.Text = "已安装 e4 和 e6。";
                 return;
             }
-            if (tag is "runtime" or "ckpt" or "pth" && !await Confirm("仅使用可信程序和模型","此文件或目录中的代码可能以你的身份运行。确认信任并使用？\n" + path)) return;
+            if (tag is "rvc-root" or "rvc-model" or "runtime" or "ckpt" or "pth" && !await Confirm("仅使用可信程序和模型","此文件或目录中的代码可能以你的身份运行。确认信任并使用？\n" + path)) return;
             prefs = tag switch {
+                "rvc-root"=>prefs with { RvcRoot=path }, "rvc-model"=>prefs with { RvcModel=path },
                 "runtime" => prefs with { Runtime = path }, "image" => prefs with { Background = path },
                 "wav" => prefs with { Reference = path }, "ckpt" => prefs with { Checkpoint = path },
                 "pth" => prefs with { Weights = path }, _ => prefs

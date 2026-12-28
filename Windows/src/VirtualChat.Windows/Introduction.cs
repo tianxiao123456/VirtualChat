@@ -98,7 +98,7 @@ public sealed partial class MainWindow
         var advance=Pill(L(index switch {0=>"开始设置",2=>"保存并继续",4=>"进入应用",_=>"下一步"}),(_,_)=>{try{next();}catch(Exception ex){message.Text=ex.Message;}},true);
         advance.HorizontalAlignment=HorizontalAlignment.Center;advance.MinHeight=40;advance.MinWidth=142;
         stack.Children.Add(advance);
-        var viewport=new ScrollViewer { Content=stack,VerticalContentAlignment=VerticalAlignment.Center };
+        var viewport=new ScrollViewer { Content=stack,HorizontalContentAlignment=HorizontalAlignment.Center,VerticalContentAlignment=VerticalAlignment.Center };
         Grid.SetRow(viewport,1);guide.Children.Add(viewport);
         var dots=Row(7);
         for(int i=0;i<5;i++)dots.Children.Add(new Border {Background=i==index?accent:line,Width=i==index?25:6,Height=6,CornerRadius=new CornerRadius(3)});

@@ -9,6 +9,8 @@ public sealed record Preferences
     public string Persona { get; init; } = "你是受小松绿公开角色启发的非官方 AI 伙伴，不是真人。用自然、温和的中文聊天，不编造真人私事。";
     public string Memory { get; init; } = "";
     public string Language {get;init;}="zh-Hans";
+    public bool WorkAgent {get;init;}
+    public bool CallAgent {get;init;}
     public bool Denoise {get;init;}=true;
     public bool Recheck {get;init;}=true;
     public bool Duplex {get;init;}=true;
@@ -48,6 +50,12 @@ public sealed record Preferences
     public string Transcript { get; init; } = "";
     public string Checkpoint { get; init; } = "";
     public string Weights { get; init; } = "";
+    public string GeminiModel {get;init;}="gemini-3.8-flash-lite-tts";
+    public string GeminiVoice {get;init;}="Kore";
+    public string GeminiStyle {get;init;}="";
+    public string CloudProject {get;init;}="";
+    public string RvcRoot {get;init;}="";
+    public string RvcModel {get;init;}="";
     public string CloudVoice { get; init; } = "zh-CN-Standard-A";
     public int Volume { get; init; } = 85;
     public string Recognizer { get; init; } = "";

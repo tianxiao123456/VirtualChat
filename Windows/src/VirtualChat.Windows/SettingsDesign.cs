@@ -118,13 +118,15 @@ public sealed partial class MainWindow
         Add("长期记忆","\uE8F1","陪聊 会话摘要 偏好 memory",MemoryGroup);
         Group("声音");
         VoiceGroup.Children.Remove(Recognizer);VoiceGroup.Children.Remove(CloudVoice);VoiceGroup.Children.Remove(CloudKey);
-        VoiceGroup.Children.Add(nightMute);
+        BuildRvc();VoiceGroup.Children.Add(nightMute);
         Add("声音与声库","\uE9D9","语音 CPU GPU CUDA 参考 模型 自定义 安装",VoiceGroup);
-        Add("语音合成服务","\uE767","Google TTS 云端",Fields(CloudVoice,CloudKey,new TextBlock { Text="在声音与声库中选择 Google Cloud TTS 后，朗读文字会发送给 Google，可能产生费用。",TextWrapping=TextWrapping.Wrap }));
+        Add("语音合成服务","\uE767","Google TTS 云端",Fields(geminiModel,geminiVoice,geminiStyle,geminiKey,CloudVoice,CloudKey,cloudProject,oauthToken,new TextBlock { Text="在声音与声库中选择 Google Cloud 或 Gemini TTS 后，朗读文字会发送给 Google，可能产生费用。",TextWrapping=TextWrapping.Wrap }));
         Add("语音识别","\uE720","听写 麦克风",Fields(Recognizer,Pill("Windows 麦克风权限",async (_,_)=>{try {await global::Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-microphone"));}catch(Exception ex){OptionStatus.Text=ex.Message;}})));
         ConnectionGroup.Children.Remove(CallModel);
-        Add("语音通话","\uE717","通话模型",Fields(CallModel,duplex,denoise,recheck,floating,latency,Label("静音时仍可输入文字继续通话。")));
+        Add("语音通话","\uE717","通话模型",Fields(CallModel,callAgent,duplex,denoise,recheck,floating,latency,Label("静音时仍可输入文字继续通话。")));
         Group("工作");
+        WorkspaceGroup.Children.Add(workAgent);
+        WorkspaceGroup.Children.Add(new TextBlock {Text="仅处理已批准的请求。允许选择应用窗口、浏览网页、查看 Git、调用插件或在 Windows Sandbox 运行项目脚本。操作和发送结果分别确认。",TextWrapping=TextWrapping.Wrap});
         Add("工作区","\uE821","本地记录 项目 workspace",WorkspaceGroup);
         forms.Children.Add(NoSettings);
         SettingsPanel.Content=forms;
@@ -188,10 +190,13 @@ public sealed partial class MainWindow
             languagesMenu.SelectedIndex=Math.Max(0,Array.IndexOf(codes,prefs.Language));reduceMotion.IsChecked=prefs.ReduceMotion;
             FillShortcuts(prefs);SelectMark(prefs.Mark);
             zoneBox.SelectedIndex=1+zones.FindIndex(x=>x.Id==prefs.TimeZone);
+            workAgent.IsOn=prefs.WorkAgent;callAgent.IsOn=prefs.CallAgent;
             duplex.IsOn=prefs.Duplex;denoise.IsOn=prefs.Denoise;recheck.IsOn=prefs.Recheck;floating.IsOn=prefs.FloatCall;
             nightMute.IsOn=prefs.NightMute;
             Persona.Text=prefs.Persona;MemoryText.Text=prefs.Memory;Theme.SelectedIndex=prefs.Theme;UseSummary.IsOn=prefs.Summary;
             Voice.SelectedIndex=prefs.Voice; Device.SelectedIndex=prefs.Device;Recognizer.SelectedIndex=Math.Max(0,Array.IndexOf(languages,prefs.Recognizer));
+            geminiKey.Password=oauthToken.Password="";geminiModel.Text=prefs.GeminiModel;geminiVoice.Text=prefs.GeminiVoice;
+            geminiStyle.Text=prefs.GeminiStyle;cloudProject.Text=prefs.CloudProject;
             CloudKey.Password="";CloudVoice.Text=prefs.CloudVoice;Transcript.Text=prefs.Transcript;
             FillConnection(config);
             OptionStatus.Text="";SettingsStatus.Text="";
@@ -204,7 +209,7 @@ public sealed partial class MainWindow
         if(!save && originalSettings!=null) { prefs=originalSettings;FillOptions();Recolor();ApplyTheme(); }
         originalSettings=null;
         settingsSheet.Visibility=SettingsPanel.Visibility=Visibility.Collapsed;
-        ApiKey.Password=CloudKey.Password="";
+        ApiKey.Password=geminiKey.Password=oauthToken.Password=CloudKey.Password="";
         if(returnRoute is "chat" or "work") ShowConversation(returnRoute=="work"); else OpenStudio(returnRoute);
     }
     private void SaveAndReturn(object sender,RoutedEventArgs e)
@@ -227,11 +232,13 @@ public sealed partial class MainWindow
             prefs=prefs with { Language=codes[Math.Max(0,languagesMenu.SelectedIndex)],ReduceMotion=reduceMotion.IsChecked==true,AutoMemory=autoMemory.IsOn,RecallScopes=scopes.ToArray(),Shortcuts=shortcuts, Name=nameBox.Text.Trim(), Profile=profileBox.Text, Mark=pendingMark,
                 TimeZone=zoneBox.SelectedIndex>0 ? zones[zoneBox.SelectedIndex-1].Id:"",
                 Tint=tint.Length==0?null:Convert.ToInt32(tint,16), Fill=fillImage.IsChecked==true,
-                Denoise=denoise.IsOn,Recheck=recheck.IsOn,FloatCall=floating.IsOn,Duplex=duplex.IsOn,Opacity=opacityBar.Value/100, Theme=Theme.SelectedIndex,NightMute=nightMute.IsOn,
+                WorkAgent=workAgent.IsOn,CallAgent=callAgent.IsOn,Denoise=denoise.IsOn,Recheck=recheck.IsOn,FloatCall=floating.IsOn,Duplex=duplex.IsOn,Opacity=opacityBar.Value/100, Theme=Theme.SelectedIndex,NightMute=nightMute.IsOn,
                 WorkModel=WorkModel.Text.Trim(),CallModel=CallModel.Text.Trim(),
                 Persona=Persona.Text,Memory=MemoryText.Text,Summary=UseSummary.IsOn,
-                Voice=Voice.SelectedIndex,Device=Device.SelectedIndex,Transcript=Transcript.Text,
+                GeminiModel=geminiModel.Text.Trim(),GeminiVoice=geminiVoice.Text.Trim(),GeminiStyle=geminiStyle.Text,CloudProject=cloudProject.Text.Trim(),Voice=Voice.SelectedIndex,Device=Device.SelectedIndex,Transcript=Transcript.Text,
                 Recognizer=languages[Recognizer.SelectedIndex],CloudVoice=CloudVoice.Text.Trim(),Volume=(int)Volume.Value };
+            settingsStore.StoreKey("gemini-tts",geminiKey.Password);
+            settingsStore.StoreKey("google-oauth",oauthToken.Password);
             settingsStore.StoreKey("google-cloud",CloudKey.Password);
             settingsStore.Save(prefs); Localize();ApplyTheme();Recolor();ShowPaths();CloseSettings(true);
         }

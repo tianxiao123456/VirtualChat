@@ -47,7 +47,7 @@ internal sealed class SpeechService : IDisposable
         try
         {
             DeviceName = "Windows";
-            if (options.Voice == 0)
+            if (options.Voice is 0 or 6)
             {
                 await Task.Run(() =>
                 {
@@ -56,27 +56,52 @@ internal sealed class SpeechService : IDisposable
                     synth.Speak(text);
                 }, ct);
             }
-            else if (options.Voice == 4)
+            else if (options.Voice is 4 or 5)
             {
-                if (string.IsNullOrWhiteSpace(googleKey)) throw new InvalidOperationException("请先设置 Google Cloud TTS 密钥。");
-                using var request = new HttpRequestMessage(HttpMethod.Post,"https://texttospeech.googleapis.com/v1/text:synthesize");
-                request.Headers.Add("x-goog-api-key", googleKey);
-                request.Content = JsonContent.Create(new { input = new { text }, voice = new {
-                    name = options.CloudVoice, languageCode = string.Join("-",options.CloudVoice.Split('-').Take(2)) },
-                    audioConfig = new { audioEncoding = "LINEAR16" } });
-                using var response = await http.SendAsync(request, ct);
-                if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Google TTS · HTTP {(int)response.StatusCode}");
-                using var body = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
-                await File.WriteAllBytesAsync(temp,body.RootElement.GetProperty("audioContent").GetBytesFromBase64(),ct);
-                DeviceName = "Google Cloud";
+                using var request=GoogleVoice.Request(text,options,googleKey);
+                using var response=await http.SendAsync(request,ct);
+                if(!response.IsSuccessStatusCode)throw new InvalidOperationException($"Google TTS · HTTP {(int)response.StatusCode}");
+                using var body=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+                await File.WriteAllBytesAsync(temp,GoogleVoice.Audio(body.RootElement,options.Voice==5),ct);
+                DeviceName=options.Voice==5?"Gemini":"Google Cloud";
             }
             else await Synthesize(text, temp, options, ct);
+            ct.ThrowIfCancellationRequested();
+            if(options.Voice==6)
+            {
+                await ConvertVoice(temp,options,ct);DeviceName="RVC";
+            }
             ct.ThrowIfCancellationRequested();
             if (new FileInfo(temp).Length <= 44) throw new InvalidDataException("未生成有效音频。");
             File.Move(temp,path);
             return path;
         }
         finally { gate.Release(); try { File.Delete(temp); } catch (IOException) {} }
+    }
+
+    private static async Task ConvertVoice(string temp,Preferences p,CancellationToken ct)
+    {
+        var python=Path.Combine(p.RvcRoot,"rvc-env","Scripts","python.exe");
+        if(!File.Exists(python))python=Path.Combine(p.RvcRoot,"runtime","python.exe");
+        if(!Path.IsPathFullyQualified(p.RvcRoot)||!File.Exists(python)||!File.Exists(Path.Combine(p.RvcRoot,"RVC","infer","cli.py"))||
+            !Path.IsPathFullyQualified(p.RvcModel)||!File.Exists(p.RvcModel))
+            throw new InvalidOperationException("请先配置已信任的 RVC 环境和 .pth。");
+        var input=temp+".input.wav";var output=temp+".output.wav";
+        File.Move(temp,input);
+        try
+        {
+            var info=new ProcessStartInfo(python){WorkingDirectory=p.RvcRoot,UseShellExecute=false,CreateNoWindow=true};
+            foreach(var arg in new[]{"-I",Path.Combine(AppContext.BaseDirectory,"rvc.py"),p.RvcRoot,p.RvcModel,input,output})info.ArgumentList.Add(arg);
+            using var job=Process.Start(info)??throw new IOException("无法启动 RVC。");
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            try{await job.WaitForExitAsync(timeout.Token);}
+            catch{if(!job.HasExited)job.Kill(true);await job.WaitForExitAsync();throw;}
+            if(job.ExitCode!=0 || !File.Exists(output))throw new IOException("RVC 本地转换失败。");
+            using(var audio=new NAudio.Wave.WaveFileReader(output))
+                if(audio.WaveFormat.Channels!=1 || audio.WaveFormat.SampleRate!=32000 || audio.Length<6400)throw new IOException("RVC 音频格式无效。");
+            File.Move(output,temp);
+        }
+        finally {File.Delete(input);File.Delete(output);}
     }
 
     private async Task Synthesize(string text, string output, Preferences p, CancellationToken cancel)

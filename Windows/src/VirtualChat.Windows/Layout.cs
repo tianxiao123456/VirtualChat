@@ -286,6 +286,7 @@ public sealed partial class MainWindow
         var button16 = new Button { Content = "计算器" };
         button16.Click += Calculator;
         WorkTools.Children.Add(button16);
+        WorkTools.Children.Add(Tool("\uE713","工作区设置",(_,_)=>OpenSettings("工作区")));
         Online = new CheckBox { Content = "发送到工作模型" };
         Online.Click += WorkModeChanged;
         WorkTools.Children.Add(Online);
@@ -496,6 +497,8 @@ public sealed partial class MainWindow
         Voice.Items.Add("小松绿 e6");
         Voice.Items.Add("自定义 GPT-SoVITS v2");
         Voice.Items.Add("Google Cloud TTS · 发送朗读文本，可能计费");
+        Voice.Items.Add("Gemini TTS · 发送朗读文本，可能计费");
+        Voice.Items.Add("RVC 本地变声");
         VoiceGroup.Children.Add(Voice);
         Device = new ComboBox { Header = "GPT-SoVITS 推理设备" };
         Device.Items.Add("自动 · 优先 NVIDIA CUDA");
@@ -545,7 +548,7 @@ public sealed partial class MainWindow
         WorkspaceGroup = new StackPanel { Spacing = 6 };
         var textBlock29 = new TextBlock { Text = "工作区", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
         WorkspaceGroup.Children.Add(textBlock29);
-        var textBlock30 = new TextBlock { Text = "默认仅在本机保存笔记。启用工作模型后使用独立在线会话。文件需手动附加，计算器操作逐次确认。", TextWrapping = TextWrapping.Wrap };
+        var textBlock30 = new TextBlock { Text = "默认仅在本机保存笔记。启用工作模型后使用独立在线会话。工具默认关闭，可在下方启用。", TextWrapping = TextWrapping.Wrap };
         WorkspaceGroup.Children.Add(textBlock30);
         var button34 = new Button { Content = "打开本地工作区", Tag = "work" };
         button34.Click += (_,_)=>{returnRoute="work";CloseSettings(false);};

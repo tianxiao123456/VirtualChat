@@ -109,6 +109,7 @@ public sealed partial class MainWindow
             Check(new FileInfo(file).Length > 44,"system voice WAV");
         }
         catch(Exception ex) { File.AppendAllText(log,"SKIP system voice: " + ex.Message + Environment.NewLine); }
+        await CheckWork(Check,log);
         File.AppendAllText(log,"SMOKE OK" + Environment.NewLine);
     }
 }

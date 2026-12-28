@@ -42,7 +42,7 @@ public sealed partial class MainWindow : Window
             ShowConversation(false);
         }
         catch (Exception e) { Status.Text = e.Message; Send.IsEnabled = false; }
-        Closed += (_, _) => { usageTimer.Stop(); active?.Cancel(); LeaveStudio(); playerTimer.Stop(); speech.Dispose(); player?.Dispose(); api.Dispose(); };
+        Closed += (_, _) => { usageTimer.Stop(); active?.Cancel();previewWindow?.Close(); LeaveStudio(); playerTimer.Stop(); speech.Dispose(); player?.Dispose(); api.Dispose(); };
     }
 
     private void ShowUsage(object sender, RoutedEventArgs e)
@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Window
     private void Navigate(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string route }) return;
+        if(active!=null && prefs.WorkAgent && working){Status.Text="请先停止当前工作任务。";return;}
         if (route is "chat" or "work") { ShowConversation(route == "work"); return; }
         if (route == "settings") { OpenSettings(ReferenceEquals(sender, Workspace) ? "工作区" : ""); return; }
         OpenStudio(route);
@@ -109,7 +110,7 @@ public sealed partial class MainWindow : Window
             ToolTipService.SetToolTip(Send, action);
             if (active == null)
             {
-                Status.Text = RemoteWork ? "独立工作会话 · 仅发送手动附加的文件" : working ? "仅保存在本机，不执行任务" : "已就绪";
+                Status.Text = RemoteWork ? prefs.WorkAgent?"工具已开启 · 操作和结果逐次确认":"独立工作会话 · 仅发送手动附加的文件" : working ? "仅保存在本机，不执行任务" : "已就绪";
                 Refresh();
             }
         }
@@ -273,9 +274,12 @@ public sealed partial class MainWindow : Window
             var context = prefs.Summary ? ConversationMemory.Context(input) : (Messages: (IReadOnlyList<ChatMessage>)next.TakeLast(24).ToArray(), Summary: (string?)null);
             var recall=!working && prefs.AutoMemory && prefs.RecallScopes.Contains(RecallScope) ? ReadRecall(selected.Id):"";
             var answer = new System.Text.StringBuilder();
-            await foreach (var chunk in api.Reply(EffectiveSettings, settingsStore.LoadKey(config), context.Messages,
+            var stream=RemoteWork && prefs.WorkAgent?
+                AgentReply(EffectiveSettings,context.Messages,"你是工作助手。",false,context.Summary,token.Token):
+                api.Reply(EffectiveSettings, settingsStore.LoadKey(config), context.Messages,
                 working ? "你是工作助手。只能参考用户提供的附件。不要声称操作过设备或执行过命令。" : prefs.Persona,
-                conversationMemory: context.Summary, userMemory: working ? null : (prefs.Profile+"\n"+prefs.Memory+"\n"+recall).Trim(), cancellation: token.Token, work: working))
+                conversationMemory: context.Summary, userMemory: working ? null : (prefs.Profile+"\n"+prefs.Memory+"\n"+recall).Trim(), cancellation: token.Token, work: working);
+            await foreach (var chunk in stream)
             {
                 answer.Append(chunk);
                 display.Text = answer.ToString();

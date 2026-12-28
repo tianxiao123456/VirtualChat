@@ -159,6 +159,26 @@ Utterance? words=null;
 for(int i=0;i<21;i++)words=gate.Accept(silent,silent,now);
 Check(words?.Dry.Length==words?.Clean.Length && words?.End==now.AddMilliseconds(-420),"duplex endpoint and paired frames");
 Check(SpeechGate.Echo("我在听。","是的，我在听！") && !SpeechGate.Echo("等一下","你今天好吗？"),"reject playback echo and accept interruption");
+ToolStep Step(string text)=>ToolStep.Parse(text,false,out _)??throw new Exception();
+Check(Step("""{"type":"tool","name":"run_command","program":"python3","args":["day.py"]}""").Command().File=="day.py","allow single Python file");
+Reject(()=>Step("""{"type":"tool","name":"run_command","program":"python3","args":["-c","day.py"]}""").Command(),"no shell expressions");
+Reject(()=>Step("""{"type":"tool","name":"git_diff","scope":"push"}"""),"Git read-only allowlist");
+Reject(()=>Step("""{"type":"tool","name":"computer_press","element":"1","text":"extra"}"""),"reject extraneous tool parameters");
+Reject(()=>ToolStep.Parse("""{"type":"tool","name":"read_file","path":"a.txt"}""",true,out _),"call rejects file tools");
+Check(ToolStep.Parse("read_file('foo')",false,out var plain)==null && plain.Length>0,"natural text cannot call tools");
+var agentRoot=Directory.CreateTempSubdirectory();
+try {Reject(()=>ToolStep.Resolve(agentRoot.FullName,"../private.txt"),"tool scope");}
+finally{agentRoot.Delete();}
+using(var req=GoogleVoice.Request("hello",new Preferences{Voice=5,GeminiStyle="gentle"},"fixture"))
+{
+    var body=await req.Content!.ReadAsStringAsync();
+    Check(req.RequestUri!.Host=="generativelanguage.googleapis.com" && body.Contains("gentle") && !body.Contains("fixture") && body.Contains("\"store\":false"),"Gemini request scope");
+}
+using(var req=GoogleVoice.Request("hello",new Preferences{Voice=4,CloudProject="demo"},"fixture"))
+    Check(req.Headers.Authorization?.Scheme=="Bearer" && !req.Headers.Contains("x-goog-api-key"),"Cloud project OAuth isolation");
+var raw=JsonSerializer.SerializeToElement(new {steps=new[]{new {type="model_output",content=new[]{new {type="audio",mime_type="audio/pcm;rate=24000",data="AQIDBA=="}}}}});
+Check(GoogleVoice.Audio(raw,true).Length==48,"Gemini PCM WAV header");
+Reject(()=>GoogleVoice.Audio(JsonSerializer.SerializeToElement(new{status="failed"}),true),"reject incomplete TTS");
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {

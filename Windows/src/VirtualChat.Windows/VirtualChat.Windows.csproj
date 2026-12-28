@@ -12,6 +12,7 @@
     <PublishTrimmed>false</PublishTrimmed><ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <Content Include="rvc.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Interface.json" CopyToOutputDirectory="PreserveNewest" />

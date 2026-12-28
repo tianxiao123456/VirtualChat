@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     private CancellationTokenSource? generation, listening, turn;
     private bool connected;
     private readonly List<ChatMessage> callHistory = [];
-    private string CloudSecret => prefs.Voice == 4 ? settingsStore.Secret("google-cloud") : "";
+    private string CloudSecret => prefs.Voice switch {4=>settingsStore.Secret(prefs.CloudProject.Length>0?"google-oauth":"google-cloud"),5=>settingsStore.Secret("gemini-tts"),_=>""};
     private void LeaveStudio()
     {
         EndCall();
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
                 studioVoice.SelectedIndex=prefs.Voice;autoPlay.IsOn=prefs.AutoPlay;UpdateGenerate();
                 StudioStatus.Text="✓  已就绪";
             }
-            if (prefs.Voice == 4 && route is "call" or "tts") StudioStatus.Text = "使用 Google Cloud TTS，朗读文本将发给 Google。";
+            if (prefs.Voice is 4 or 5 && route is "call" or "tts") StudioStatus.Text = "使用 Google 语音服务，朗读文本将发给 Google。";
         }
         catch(Exception ex) { StudioStatus.Text = ex.Message; }
     }
@@ -243,7 +243,7 @@ public sealed partial class MainWindow
         connected = false;
         CaptureStop();bubbleWindow?.Close();lastPhrase="";echoUntil=default;
         CancelTurn();
-        callHistory.Clear();
+        callHistory.Clear();desktop.Choose(null);
         Caption.Text = "通话已结束";
         CallState();
         StudioStatus.Text = CallText.Text = "";
@@ -310,8 +310,11 @@ public sealed partial class MainWindow
                 var phrases=new CallPhrases();
                 try
                 {
-                    await foreach (var chunk in api.Reply(model,settingsStore.LoadKey(config),callHistory.TakeLast(16).Append(input).ToArray(),
-                        prefs.Persona + "\n使用简短、适合朗读的口语回答。",call:true,cancellation:pipe.Token))
+                    var turns=callHistory.TakeLast(16).Append(input).ToArray();
+                    var stream=prefs.CallAgent?AgentReply(model,turns,prefs.Persona+"\n请用简洁口语回复。",true,null,pipe.Token):
+                        api.Reply(model,settingsStore.LoadKey(config),turns,
+                        prefs.Persona + "\n使用简短、适合朗读的口语回答。",call:true,cancellation:pipe.Token);
+                    await foreach(var chunk in stream)
                     {
                         pipe.Token.ThrowIfCancellationRequested();
                         answer.Append(chunk);
@@ -341,7 +344,7 @@ public sealed partial class MainWindow
                 text = null;
             }
         }
-        catch (OperationCanceledException) { if (!ct.IsCancellationRequested) StudioStatus.Text = "请求超时，可输入文字继续。"; }
+        catch (OperationCanceledException) { if (!ct.IsCancellationRequested) StudioStatus.Text = "操作取消或超时，可继续通话。"; }
         catch (Exception ex)
         {
             if (!ct.IsCancellationRequested) { CaptureStop();Muted.IsChecked = true; StudioStatus.Text = $"已静音，可输入文字继续。{ex.Message}"; }
