@@ -300,13 +300,15 @@ public sealed partial class MainWindow : Window
         SelectPage("settings");
         PageTitle.Text = "设置";
         SettingsQuery.Text = query;
+        ApplyFilter(query);
+        SettingsPanel.ChangeView(null,0,null,true);
         Summary.Text = chat == null ? "" : ConversationMemory.Latest(chat.Selected)?.Summary ?? "当前陪聊会话暂无摘要。";
     }
 
-    private void FilterSettings(object sender, TextChangedEventArgs e)
+    private void ApplyFilter(string query)
     {
         if (NoSettings == null || WorkspaceGroup == null || UsageGroup == null) return;
-        Visibility Match(string labels) => ComposerDraft.Matches(SettingsQuery.Text, labels) ? Visibility.Visible : Visibility.Collapsed;
+        Visibility Match(string labels) => ComposerDraft.Matches(query, labels) ? Visibility.Visible : Visibility.Collapsed;
         ConnectionGroup.Visibility = Match("连接与模型 API 服务 Base URL 模型 ID Key 密钥 地址 model");
         UsageGroup.Visibility = Match("用量统计 今日总用量 累积总用量 Token 消耗 API 服务商 模型 明细 usage");
         AppearanceGroup.Visibility = Match("外观 夜间模式 深色 主题 dark theme");

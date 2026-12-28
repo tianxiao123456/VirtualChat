@@ -385,7 +385,7 @@ public sealed partial class MainWindow
         SettingsPanel = new ScrollViewer { Visibility = Visibility.Collapsed };
         var stackPanel12 = new StackPanel { MaxWidth = 600, Spacing = 16 };
         SettingsQuery = new TextBox { PlaceholderText = "搜索设置", CornerRadius = new CornerRadius(12) };
-        SettingsQuery.TextChanged += FilterSettings;
+        SettingsQuery.TextChanging += (box,_) => ApplyFilter(box.Text);
         AutomationProperties.SetName(SettingsQuery, "搜索设置");
         stackPanel12.Children.Add(SettingsQuery);
         NoSettings = new TextBlock { Text = "未找到设置", Visibility = Visibility.Collapsed, Opacity = 0.7 };
@@ -405,10 +405,10 @@ public sealed partial class MainWindow
         Presets.SelectionChanged += Preset;
         ConnectionGroup.Children.Add(Presets);
         Account = new TextBox { Header = "账户名称", MaxLength = 80 };
-        Account.TextChanged += ScopeChanged;
+        Account.TextChanging += ScopeChanged;
         ConnectionGroup.Children.Add(Account);
         BaseUrl = new TextBox { Header = "API Base URL", PlaceholderText = "https://api.openai.com/v1", CornerRadius = new CornerRadius(10) };
-        BaseUrl.TextChanged += ScopeChanged;
+        BaseUrl.TextChanging += ScopeChanged;
         ConnectionGroup.Children.Add(BaseUrl);
         ModelId = new TextBox { Header = "模型 ID", CornerRadius = new CornerRadius(10) };
         ConnectionGroup.Children.Add(ModelId);

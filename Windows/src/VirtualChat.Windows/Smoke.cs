@@ -9,6 +9,7 @@ public sealed partial class MainWindow
     internal async Task RunSmoke()
     {
         var log = Path.Combine(Path.GetTempPath(),$"VirtualChat-{Environment.ProcessId}.log");
+        File.WriteAllText(log,"");
         void Check(bool ok,string name)
         {
             if (!ok) throw new InvalidOperationException(name + " failed");
@@ -39,6 +40,7 @@ public sealed partial class MainWindow
         }
         OpenSettings("声音");
         await Task.Delay(180);
+        File.AppendAllText(log,$"Query {SettingsQuery.Text}, voice {VoiceGroup.Visibility}, connection {ConnectionGroup.Visibility}\n");
         Check(VoiceGroup.Visibility == Visibility.Visible && ConnectionGroup.Visibility == Visibility.Collapsed,"settings filter");
         try
         {

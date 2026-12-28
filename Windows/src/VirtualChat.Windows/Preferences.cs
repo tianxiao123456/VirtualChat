@@ -58,7 +58,7 @@ public sealed partial class MainWindow
     {
         if (Profiles.SelectedIndex is var i && i >= 0 && i < profiles.Length) FillConnection(profiles[i]);
     }
-    private void ScopeChanged(object sender, TextChangedEventArgs e)
+    private void ScopeChanged(TextBox sender, TextBoxTextChangingEventArgs e)
     {
         if (ApiKey == null) return;
         ApiKey.Password = "";

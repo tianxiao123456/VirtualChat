@@ -23,7 +23,7 @@ public partial class App : Application
     }
     static void Fail(Exception e)
     {
-        File.WriteAllText(Path.Combine(Path.GetTempPath(), $"VirtualChat-{Environment.ProcessId}.log"),e.ToString());
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), $"VirtualChat-{Environment.ProcessId}.log"),e.ToString());
         Environment.Exit(1);
     }
 }
