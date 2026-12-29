@@ -11,6 +11,7 @@ public sealed partial class MainWindow
     private readonly TextBox profileBox = new() { Header="个人资料 · 随陪聊发送",AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MaxLength=3000 };
     private readonly TextBox nameBox = new() { Header="角色名称",MaxLength=40 };
     private readonly ComboBox zoneBox = new() { Header="时区",HorizontalAlignment=HorizontalAlignment.Stretch };
+    private readonly ToggleSwitch streamReply=new(){Header="使用流式回复",IsOn=true};
     private readonly ToggleSwitch nightMute = new() { Header="夜间自动静音" };
     private readonly Slider opacityBar = new() { Header="背景透明度 (%)", Minimum=4,Maximum=28,StepFrequency=1 };
     private readonly CheckBox fillImage = new() { Content="全幅背景" };
@@ -76,6 +77,7 @@ public sealed partial class MainWindow
             Pill("回看首次引导",(_,_)=>{CloseSettings(false);Introduction(0);}),
             new TextBlock { Text=LocalSettings.Root,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true },
             Pill("打开本地数据目录",async (_,_)=>{try {await global::Windows.System.Launcher.LaunchFolderPathAsync(LocalSettings.Root);} catch(Exception ex){OptionStatus.Text=ex.Message;}})));
+        ConnectionGroup.Children.Add(streamReply);
         Add("连接","\uE71B","模型 API 服务 Base URL ID Key 密钥 地址 model",ConnectionGroup);
         Add("用量统计","\uE9D2","今日 累积 Token 服务商 明细",UsageGroup);
         zoneBox.Items.Add("设备当前时区");

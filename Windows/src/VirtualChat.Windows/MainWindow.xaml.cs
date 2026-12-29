@@ -293,7 +293,7 @@ public sealed partial class MainWindow : Window
             Status.Text = "已就绪";
             if (!working && prefs.ReadReplies && !(prefs.NightMute && prefs.Night(DateTimeOffset.Now)) && ChatPanel.Visibility == Visibility.Visible) StartSpeech(answer.ToString());
         }
-        catch (OperationCanceledException) { Status.Text = "已取消"; }
+        catch (OperationCanceledException) { Status.Text = token.IsCancellationRequested?"已取消":"请求超时或操作已取消，原消息仍可重试。"; }
         catch (Exception ex) { Status.Text = ex.Message; }
         finally
         {

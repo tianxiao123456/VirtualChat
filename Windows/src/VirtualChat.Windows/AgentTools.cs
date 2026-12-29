@@ -64,6 +64,7 @@ public sealed partial class MainWindow
             }
         }
         if(step.Name.StartsWith("browser_"))destination=browserView?.Source?.AbsoluteUri??"VirtualChat 浏览器";
+        if(step.Name is "browser_click" or "browser_text")destination+="\n"+BrowserTarget(step.Get("element"));
         if(step.Name.StartsWith("plugin_"))
         {
             plugin=prefs.Plugins.SingleOrDefault(p=>p.Name==step.Get("pluginID"))??throw new InvalidDataException("插件未添加。");

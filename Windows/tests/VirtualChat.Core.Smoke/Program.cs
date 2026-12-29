@@ -196,6 +196,17 @@ foreach(string name in new[]{"高德地图","百度地图","腾讯文档"})
     integration.Authorize(request,"fixture");
     Check(name=="腾讯文档"?request.Headers.GetValues("Authorization").Single()=="fixture":request.RequestUri!.Query==(name=="高德地图"?"?key=fixture":"?ak=fixture"),"provider auth "+name);
 }
+async Task<string> SimulatedReply(string body,string mime="text/event-stream",bool anthropic=false)
+{
+    using var chat=new StreamingChat(new ReplyFixture(body,mime));
+    var buffer=new System.Text.StringBuilder();
+    await foreach(var s in chat.Reply(new ApiSettings(anthropic?"https://api.anthropic.com/v1":"https://example.org/v1","test",Streaming:mime=="text/event-stream"),"fixture",[ChatMessage.Create("user","Hi")],"test"))buffer.Append(s);
+    return buffer.ToString();
+}
+Check(await SimulatedReply("data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: [DONE]")=="hello","terminal SSE record without blank line");
+Reject(()=>SimulatedReply("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n").GetAwaiter().GetResult(),"truncated SSE cannot commit");
+Check(await SimulatedReply("{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}","application/json")=="ok","nonstream response");
+Check(await SimulatedReply("data: {\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\ndata: {\"type\":\"message_stop\"}",anthropic:true)=="ok","Anthropic message stop");
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {
@@ -222,5 +233,14 @@ sealed class McpFixture:HttpMessageHandler
         response.Headers.Add("Mcp-Session-Id","fixture-session");
         response.Content=method=="tools/call"?new StringContent("data: "+data+"\n\n",System.Text.Encoding.UTF8,"text/event-stream"):new StringContent(data);
         return response;
+    }
+}
+sealed class ReplyFixture(string response,string mime):HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+    {
+        var payload=JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(ct));
+        if(payload.GetProperty("stream").GetBoolean()!=(mime=="text/event-stream"))throw new InvalidDataException("wrong stream flag");
+        return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(response,System.Text.Encoding.UTF8,mime)};
     }
 }

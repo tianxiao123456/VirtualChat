@@ -110,6 +110,26 @@ public sealed partial class MainWindow
         }
         catch(Exception ex) { File.AppendAllText(log,"SKIP system voice: " + ex.Message + Environment.NewLine); }
         await CheckWork(Check,log);
+        if(Environment.GetCommandLineArgs().Contains("--layout-check"))
+        {
+            var bounds=AppWindow.Size;
+            foreach(int width in new[]{640,860,990})
+            {
+                AppWindow.Resize(new global::Windows.Graphics.SizeInt32(width,610));
+                await Task.Delay(220);
+                ShowConversation(false);
+                await Task.Delay(100);
+                Check(Composer.ActualWidth>250 && (Root.ActualWidth<705)==(side.Visibility==Visibility.Collapsed),"layout "+width);
+                OpenStudio("call");
+                await Task.Delay(100);
+                Check(CallConnect.ActualWidth>=60 && CallConnect.ActualHeight>=60,"call control "+width);
+                OpenStudio("tts");
+                await Task.Delay(100);
+                Check(SpeechText.ActualWidth>250 && generateButton.ActualHeight>=28,"editor "+width);
+            }
+            AppWindow.Resize(bounds);
+            File.AppendAllText(log,$"Scale {Root.XamlRoot.RasterizationScale}\n");
+        }
         File.AppendAllText(log,"SMOKE OK" + Environment.NewLine);
     }
 }

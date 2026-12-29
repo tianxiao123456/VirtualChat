@@ -9,7 +9,12 @@ public sealed partial class MainWindow
 {
     private Window? previewWindow;
     private WebView2? browserView;
-    private readonly Dictionary<string,int> webNodes=[];
+    private readonly Dictionary<string,(int Index,string Label,string Url,string Page)> webNodes=[];
+    private string BrowserTarget(string key)
+    {
+        if(!webNodes.TryGetValue(key,out var node))throw new InvalidOperationException("请重新获取浏览器快照。");
+        return node.Label+" "+node.Url;
+    }
     private static bool AllowedPage(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var address) &&
         address.Scheme=="https" && address.UserInfo.Length==0 && !address.IsLoopback && address.HostNameType==UriHostNameType.Dns;
     private async Task<string> BrowseTool(ToolStep step,CancellationToken ct)
@@ -31,7 +36,7 @@ public sealed partial class MainWindow
                 var core=view.CoreWebView2;
                 core.Settings.IsPasswordAutosaveEnabled=false;
                 core.Settings.IsGeneralAutofillEnabled=false;
-                core.NavigationStarting+=(_,e)=>{webNodes.Clear();if(!AllowedPage(e.Uri) && !(LocalSettings.Smoke && e.Uri=="about:blank"))e.Cancel=true;else header.Text=e.Uri;};
+                core.NavigationStarting+=(_,e)=>{webNodes.Clear();if(!AllowedPage(e.Uri))e.Cancel=true;else header.Text=e.Uri;};
                 core.NewWindowRequested+=(_,e)=>e.Handled=true;
                 core.DownloadStarting+=(_,e)=>e.Cancel=true;
                 core.PermissionRequested+=(_,e)=>e.State=Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Deny;
@@ -54,21 +59,23 @@ public sealed partial class MainWindow
                 webNodes.Clear();
                 var data=await web.ExecuteScriptAsync("""
                 (()=>{const all=[...document.querySelectorAll('a[href],button,input[type=search]')].filter(e=>e.getClientRects().length>0&&!e.disabled).slice(0,80);
-                window.__vcNodes=all;return {text:(document.body?.innerText||'').slice(0,12000),items:all.map(e=>[e.tagName,(e.innerText||e.getAttribute('aria-label')||e.placeholder||'').slice(0,100)])}})()
+                window.__vcNodes=all;return {text:(document.body?.innerText||'').slice(0,12000),items:all.map(e=>[e.tagName,(e.innerText||e.getAttribute('aria-label')||e.placeholder||'').slice(0,100),e.href||''])}})()
                 """);
                 var parsed=JsonSerializer.Deserialize<JsonElement>(data);
                 var lines=new List<string>{parsed.GetProperty("text").GetString()??""};
                 foreach(var item in parsed.GetProperty("items").EnumerateArray())
                 {
-                    var id=Guid.NewGuid().ToString("N")[..10];webNodes[id]=webNodes.Count;lines.Add(id+" "+item);
+                    var id=Guid.NewGuid().ToString("N")[..10];webNodes[id]=(webNodes.Count,item[1].GetString()??"",item[2].GetString()??"",web.Source);lines.Add(id+" "+item);
                 }
                 return string.Join("\n",lines);
             default:
-                if(!webNodes.TryGetValue(step.Get("element"),out int n))throw new InvalidOperationException("请重新获取页面快照。");
+                if(!webNodes.TryGetValue(step.Get("element"),out var target)|| target.Page!=web.Source)throw new InvalidOperationException("请重新获取页面快照。");
                 webNodes.Clear();
                 var action=step.Name=="browser_click"?"if(!e.matches('a[href],button'))return false;e.click();":
                     "if(!e.matches('input[type=search]'))return false;e.value="+JsonSerializer.Serialize(step.Get("text"))+";e.dispatchEvent(new Event('input',{bubbles:true}));";
-                var outcome=await web.ExecuteScriptAsync("(()=>{let e=window.__vcNodes?.["+n+"];if(!e?.isConnected)return false;"+action+"return true})()");
+                var check="if((e.innerText||e.getAttribute('aria-label')||e.placeholder||'').slice(0,100)!="+JsonSerializer.Serialize(target.Label)+
+                    "||(e.href||'')!=="+JsonSerializer.Serialize(target.Url)+")return false;";
+                var outcome=await web.ExecuteScriptAsync("(()=>{let e=window.__vcNodes?.["+target.Index+"];if(!e?.isConnected||!e.getClientRects().length||e.disabled)return false;"+check+action+"return true})()");
                 return outcome=="true"?"操作已请求，请用快照复核。":"操作已取消，元素失效。";
         }
     }

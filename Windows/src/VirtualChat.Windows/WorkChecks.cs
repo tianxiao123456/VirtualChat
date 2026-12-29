@@ -62,11 +62,20 @@ public sealed partial class MainWindow
             {
                 await BrowseTool(new ToolStep("browser_start",default),default);
                 var core=browserView!.CoreWebView2;
+                const string fixture="https://fixture.virtualchat.test/";
+                var pages=Directory.CreateDirectory(Path.Combine(LocalSettings.Root,"TestPage")).FullName;
+                File.WriteAllText(Path.Combine(pages,"index.html"),"""
+                    <!doctype html><html><body><button onclick="this.innerText='Pressed'">Demo</button></body></html>
+                    """);
+                core.SetVirtualHostNameToFolderMapping("fixture.virtualchat.test",pages,Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.DenyCors);
                 var loaded=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                core.NavigationCompleted+=(_,e)=>loaded.TrySetResult();
-                core.NavigateToString("<html><body><button onclick=\"this.innerText='Pressed'\">Demo</button></body></html>");
+                core.NavigationCompleted+=(_,e)=>{
+                    if(!core.Source.StartsWith(fixture))return;
+                    if(e.IsSuccess)loaded.TrySetResult();else loaded.TrySetException(new IOException("Fixture navigation failed "+e.WebErrorStatus));};
+                await BrowseTool(new ToolStep("browser_navigate",JsonSerializer.SerializeToElement(new{url=fixture+"index.html"})),default);
                 await loaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
                 var shot=await BrowseTool(new ToolStep("browser_snapshot",default),default);
+                File.AppendAllText(log,$"Browser fixture {browserView.ActualWidth}x{browserView.ActualHeight}, {shot.Length} chars, {webNodes.Count} nodes\n");
                 check(shot.Contains("Demo") && webNodes.Count==1,"WebView2 snapshot");
                 var click=new ToolStep("browser_click",JsonSerializer.SerializeToElement(new{element=webNodes.Keys.First()}));
                 await BrowseTool(click,default);

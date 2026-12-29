@@ -1,10 +1,21 @@
-param([switch]$Package,[switch]$Smoke,[string]$Iscc)
+param([switch]$Package,[switch]$Smoke,[string]$Iscc,[string]$SigningThumbprint,[string]$TimestampUrl)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if ($env:OS -ne 'Windows_NT') { throw 'Use Windows x64.' }
 $stem = 'VirtualChat-2.6.13-preview.3-win-x64'
 $out = Join-Path $PSScriptRoot 'artifacts'
 $publish = Join-Path $out 'win-x64'
+function Set-VirtualChatSignature([string]$file) {
+    if (!$SigningThumbprint) { return }
+    if ($SigningThumbprint -notmatch '^[a-fA-F0-9]{40}$') { throw 'Specify the certificate thumbprint from the current user certificate store.' }
+    $options = @('sign','/sha1',$SigningThumbprint,'/fd','SHA256')
+    if ($TimestampUrl) {
+        if (([uri]$TimestampUrl).Scheme -ne 'https') { throw 'HTTPS timestamp URL required' }
+        $options += @('/tr',$TimestampUrl,'/td','SHA256')
+    }
+    & signtool.exe @options $file
+    if ($LASTEXITCODE -ne 0 -or (Get-AuthenticodeSignature $file).Status -ne 'Valid') { throw "Invalid signature: $file" }
+}
 function Test-VirtualChat([string]$dir) {
     $p = Start-Process (Join-Path $dir 'VirtualChat.Windows.exe') -ArgumentList '--smoke' -PassThru
     if (!$p.WaitForExit(60000)) { $p.Kill(); throw 'Window smoke timed out' }
@@ -25,6 +36,8 @@ dotnet publish src/VirtualChat.Windows/VirtualChat.Windows.csproj -c Release -r 
 if ($LASTEXITCODE -ne 0 -or !(Test-Path "$publish/voice_worker.py")) { throw 'WinUI build failed' }
 Copy-Item (Join-Path $out "vc_input_dsp.dll") $publish
 Copy-Item (Join-Path $PSScriptRoot "native/RNNoise-*.txt") $publish
+Set-VirtualChatSignature (Join-Path $publish 'VirtualChat.Windows.exe')
+Set-VirtualChatSignature (Join-Path $publish 'vc_input_dsp.dll')
 if ($Smoke) { Test-VirtualChat $publish }
 if (!$Package) { return }
 if (!$Iscc) {
@@ -39,6 +52,7 @@ if (Test-Path $zip) { Move-Item $zip "$zip.$([guid]::NewGuid()).bak" }
 [IO.Compression.ZipFile]::CreateFromDirectory($publish,$zip)
 & $Iscc /Qp (Join-Path $PSScriptRoot 'setup.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+Set-VirtualChatSignature $setup
 if ($Smoke) {
     $trial = Join-Path $env:TEMP ("vc-trial-" + [guid]::NewGuid())
     [IO.Compression.ZipFile]::ExtractToDirectory($zip,$trial)

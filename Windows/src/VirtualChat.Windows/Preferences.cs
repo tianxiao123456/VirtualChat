@@ -64,14 +64,14 @@ public sealed partial class MainWindow
     }
     private void FillConnection(ApiSettings v)
     {
-        Account.Text = v.Account;
+        streamReply.IsOn=v.Streaming;Account.Text = v.Account;
         BaseUrl.Text = v.BaseURL;
         ApiKey.Password = "";
         ModelId.Text = v.Model;
         Effort.SelectedIndex = Math.Max(0,Array.IndexOf(efforts,v.ReasoningEffort));
         if (v == config) { WorkModel.Text = prefs.WorkModel; CallModel.Text = prefs.CallModel; }
     }
-    private ApiSettings Connection() => new(BaseUrl.Text.Trim(), ModelId.Text.Trim(), efforts[Math.Max(0, Effort.SelectedIndex)], Account.Text.Trim());
+    private ApiSettings Connection() => new(BaseUrl.Text.Trim(), ModelId.Text.Trim(), efforts[Math.Max(0, Effort.SelectedIndex)], Account.Text.Trim(),streamReply.IsOn);
     private async void FetchModels(object sender, RoutedEventArgs e)
     {
         try
