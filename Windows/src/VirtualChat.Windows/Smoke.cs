@@ -88,6 +88,18 @@ public sealed partial class MainWindow
         Check(ReadShortcuts().SequenceEqual(prefs.Shortcuts),"shortcut preferences");
         CloseSettings(false);
         OpenSettings("外观");
+        var originalTheme=Root.RequestedTheme;
+        var targetTheme=originalTheme==ElementTheme.Dark?ElementTheme.Light:ElementTheme.Dark;
+        Theme.SelectedIndex=(int)targetTheme;
+        await Task.Delay(980);
+        Check(Root.RequestedTheme==targetTheme && fading==null,"day night transition");
+        tintBox.Text="#905CAA";
+        await Task.Delay(450);
+        Check(accent.Color.R==0x90 && accent.Color.B==0xaa,"live tone preview");
+        CloseSettings(false);
+        await Task.Delay(980);
+        Check(Root.RequestedTheme==originalTheme && accent.Color.R!=0x90,"cancel theme and tone");
+        OpenSettings("外观");
         nameBox.Text="Fixture";
         SaveAndReturn(this,null!);
         Check(settingsSheet.Visibility==Visibility.Collapsed && settingsStore.Options().Name=="Fixture","save settings and return");

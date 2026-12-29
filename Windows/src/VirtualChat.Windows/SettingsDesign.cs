@@ -104,6 +104,7 @@ public sealed partial class MainWindow
             if(File.Exists(path))AppearanceGroup.Children.Add(Pill(image.StartsWith("official")?"全身立绘":"便服半身",(_,_)=>{prefs=prefs with {Background=path};ShowPaths();}));
         }
         Add("外观","\uE790","日夜模式 浅色 深色 时区 主题 背景 图标",AppearanceGroup);
+        tintBox.TextChanged+=(_,_)=>PreviewTint();
         var colors=Row(9);
         foreach(int color in new[]{0xa6ca94,0x5db8b0,0x81aaff,0xd6a0ef,0xf09293,0xe6bc79})
         {

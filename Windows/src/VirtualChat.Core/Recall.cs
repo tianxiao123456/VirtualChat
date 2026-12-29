@@ -7,9 +7,9 @@ using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 namespace VirtualChat.Core;
 
 public record Recollection(Guid Source,DateTimeOffset Date,int Priority,int Index,string Text);
-public static class Recall
+public static partial class Recall
 {
-    static readonly string[] categories=["助手曾报告的结果，未核实","用户陈述","目标与计划","项目与进行中事项","决定与约定","自我描述","偏好与约束","更新与更正"];
+    static readonly string[] categories=["助手曾报告的结果","用户陈述","目标与计划","项目与进行中事项","决定与约定","自我描述","偏好与约束","更新与更正"];
     static readonly string[] hints=[
         "已完成 已确认 通过测试 已保存 已修复 已合并 结论 待确认 未完成 仍需 建议 不建议",
         "", "计划 打算 目标 想要 想做 下次 明天 需要 准备 试着",
@@ -47,13 +47,16 @@ public static class Recall
     public static string Context(IEnumerable<SavedConversation> chats,Preferences p,Guid? excluding)
     {
         if(!p.AutoMemory)return "";
-        var groups=chats.Where(c=>c.Id!=excluding).OrderByDescending(c=>c.UpdatedAt)
-            .Select(c=>Extract(c,p.ClearedThrough.GetValueOrDefault(c.Id)).ToArray()).ToList();
-        var seen=new HashSet<string>();var buffer=new StringBuilder();
-        foreach(var record in groups.SelectMany(g=>g.Take(1)).Concat(groups.SelectMany(g=>g.Skip(1)).OrderByDescending(e=>e.Priority)))
+        var groups=Records(chats.Where(x=>x.Id!=excluding),p).OrderByDescending(x=>x.UpdatedAt)
+            .Select(r=>r.Entries.OrderByDescending(e=>Array.IndexOf(categories,e.Category)).ThenByDescending(e=>e.Order)
+                .Select(e=>(record:r,entry:e)).ToArray()).ToArray();
+        var seen=new HashSet<(string,string)>();var buffer=new StringBuilder();
+        foreach(var (record,e) in groups.SelectMany(g=>g.Take(2))
+            .Concat(groups.SelectMany(g=>g.Skip(2)).OrderByDescending(x=>Array.IndexOf(categories,x.entry.Category))))
         {
-            if(!seen.Add(record.Text))continue;
-            var line=$"[{record.Date:yyyy-MM-dd}｜{categories[record.Priority]}] {record.Text}";
+            if(!seen.Add((e.Role,e.Text)) || Sensitive.IsMatch(e.Text))continue;
+            var origin=record.SourceID==null?"导入，未验证":e.Role=="assistant"?"助手报告，未核实":"用户陈述";
+            var line=$"[{Epoch.AddSeconds(record.UpdatedAt):yyyy-MM-dd}｜{e.Category}｜{origin}] {e.Text}";
             if(buffer.Length+line.Length+1<=18000)buffer.Append(line).Append('\n');
         }
         return buffer.ToString();

@@ -19,6 +19,7 @@ public sealed record Preferences
     public bool Introduced {get;init;}
     public bool AutoMemory { get; init; }=true;
     public Dictionary<Guid,int> ClearedThrough {get;init;}=[];
+    public RecallRecord[] ImportedRecall {get;init;}=[];
     public string[] RecallScopes {get;init;}=[];
     public bool Summary { get; init; } = true;
     public string WorkModel { get; init; } = "";

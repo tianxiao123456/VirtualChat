@@ -207,6 +207,22 @@ Check(await SimulatedReply("data: {\"choices\":[{\"delta\":{\"content\":\"hello\
 Reject(()=>SimulatedReply("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n").GetAwaiter().GetResult(),"truncated SSE cannot commit");
 Check(await SimulatedReply("{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}","application/json")=="ok","nonstream response");
 Check(await SimulatedReply("data: {\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\ndata: {\"type\":\"message_stop\"}",anthropic:true)=="ok","Anthropic message stop");
+var macPrefs=new Preferences {RecallScopes=["example.test"],Memory="private memo"};
+var transfer=Recall.Export([profileChat],macPrefs);
+var decodedTransfer=System.Text.Encoding.UTF8.GetString(transfer);
+Check(decodedTransfer.Contains("sourceID") && !decodedTransfer.Contains("example.test") && !decodedTransfer.Contains("private memo"),"export contains only Mac records");
+var transferred=Recall.Merge([],macPrefs,transfer);
+Check(transferred.RecallScopes.Length==0 && transferred.ImportedRecall.Single().SourceID==null && transferred.ImportedRecall.Single().Id!=profileChat.Id,"import invalidates permissions and source identity");
+Check(Recall.Merge([],transferred,transfer).ImportedRecall.Length==1 && Recall.Merge([profileChat],macPrefs,transfer).ImportedRecall.Length==0,"memory merge idempotent");
+Check(Recall.Context([],transferred,profileChat.Id).Contains("导入，未验证"),"untrusted imported memory marked");
+var swiftData="""{"version":1,"records":[{"id":"3749C694-ED34-4EDA-AB00-E47A8FF8FD70","updatedAt":0,"processedCount":1,"entries":[{"category":"偏好与约束","text":"简短回答","role":"user","order":0}]}]}""";
+Preferences FromSwift(string data)=>Recall.Merge([],new(),System.Text.Encoding.UTF8.GetBytes(data));
+Check(Recall.Context([],FromSwift(swiftData),null).Contains("2001-01-01"),"Swift reference date");
+Reject(()=>FromSwift(swiftData.Replace("简短回答","password=123")),"no secrets in imported memory");
+Reject(()=>FromSwift(swiftData.Replace("user","system")),"reject system role");
+Reject(()=>FromSwift(swiftData.Replace("偏好与约束","未知")),"reject unknown category");
+Reject(()=>FromSwift(swiftData.Replace("简短回答",new string('花',421))),"reject oversized memory");
+Reject(()=>FromSwift("{\"version\":1,\"records\":[null]}"),"reject invalid memory");
 Console.WriteLine($"{passes} portable checks passed; no real API, microphone or Windows UI invoked.");
 sealed class FixtureHandler:HttpMessageHandler
 {

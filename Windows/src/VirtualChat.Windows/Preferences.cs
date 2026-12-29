@@ -91,7 +91,8 @@ public sealed partial class MainWindow
     {
         if (Models.SelectedItem is string model) ModelId.Text = model;
     }
-    private void ApplyTheme() => Root.RequestedTheme = prefs.Theme == 3 ? prefs.Night(DateTimeOffset.Now) ? ElementTheme.Dark : ElementTheme.Light : (ElementTheme)prefs.Theme;
+    private void ApplyTheme() => SetScheme(prefs.Theme == 3
+        ? prefs.Night(DateTimeOffset.Now) ? ElementTheme.Dark : ElementTheme.Light : (ElementTheme)prefs.Theme);
     private void ThemeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready || filling || Theme.SelectedIndex < 0) return;

@@ -96,6 +96,7 @@ public sealed partial class MainWindow
     }
     private void Recolor()
     {
+        tintChange?.Stop();tintChange=null;
         bool dark = Root.ActualTheme == ElementTheme.Dark;
         surface.Color=Rgb(dark?0x1f1f20:0xfefefe,248);
         rail.Color=Rgb(dark?0x1c1c1d:0xf4f5f7,238);

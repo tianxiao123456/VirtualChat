@@ -79,4 +79,53 @@ public sealed partial class MainWindow
         if(currentRoute==route || !ready || Root.XamlRoot==null)return;
         Enter(route is "chat" or "work"?ChatPanel:StudioPanel);
     }
+    private Border? fading;
+    private void SetScheme(ElementTheme target)
+    {
+        if(fading!=null){Root.Children.Remove(fading);fading=null;}
+        if(Root.RequestedTheme==target)return;
+        if(!ready || Root.XamlRoot==null || !Animate){Root.RequestedTheme=target;return;}
+        bool dark=(target==ElementTheme.Default?Root.ActualTheme:target)==ElementTheme.Dark;
+        var layer=new Border {Background=Ink(dark?0:0xffffff),IsHitTestVisible=false,Opacity=0};
+        fading=layer;
+        Grid.SetColumnSpan(layer,2);
+        Root.Children.Add(layer);
+        void Fade(double from,double to,int ms,Action next)
+        {
+            var tween=new DoubleAnimation {From=from,To=to,Duration=TimeSpan.FromMilliseconds(ms),
+                EasingFunction=new SineEase {EasingMode=EasingMode.EaseInOut}};
+            Storyboard.SetTarget(tween,layer);Storyboard.SetTargetProperty(tween,"Opacity");
+            var board=new Storyboard();board.Children.Add(tween);
+            board.Completed+=(_,_)=>{if(layer==fading)next();};
+            board.Begin();
+        }
+        Fade(0,.32,160,()=>{
+            Root.RequestedTheme=target;
+            Fade(.32,0,340,()=>{Root.Children.Remove(layer);fading=null;});
+        });
+    }
+    private Storyboard? tintChange;
+    private void PreviewTint()
+    {
+        if(!ready || filling || originalSettings==null)return;
+        var hex=tintBox.Text.Trim().TrimStart('#');
+        int value=Root.ActualTheme==ElementTheme.Dark?0xa6ca94:0x407852;
+        if(hex.Length!=0 && (hex.Length!=6 || !int.TryParse(hex,System.Globalization.NumberStyles.HexNumber,null,out value)))return;
+        var a=accent.Color;var b=userColor.Color;
+        tintChange?.Stop();
+        accent.Color=Rgb(value);userColor.Color=Rgb(value,46);
+        if(!Animate)return;
+        var board=new Storyboard { FillBehavior=FillBehavior.Stop };
+        void Paint(SolidColorBrush brush,global::Windows.UI.Color start)
+        {
+            var tween=new ColorAnimationUsingKeyFrames {EnableDependentAnimation=true};
+            tween.KeyFrames.Add(new DiscreteColorKeyFrame {Value=start,KeyTime=KeyTime.FromTimeSpan(TimeSpan.Zero)});
+            tween.KeyFrames.Add(new SplineColorKeyFrame {Value=brush.Color,KeyTime=KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(180)),
+                KeySpline=new KeySpline{ControlPoint1=new Point(.22,.82),ControlPoint2=new Point(.24,1)}});
+            Storyboard.SetTarget(tween,brush);Storyboard.SetTargetProperty(tween,"Color");
+            board.Children.Add(tween);
+        }
+        Paint(accent,a);Paint(userColor,b);
+        tintChange=board;board.Begin();
+    }
 }
