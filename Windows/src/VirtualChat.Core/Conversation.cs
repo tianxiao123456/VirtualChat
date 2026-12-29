@@ -55,8 +55,8 @@ public sealed record ChatMessage(Guid Id, string Role, string Content, IReadOnly
 public static class TextElements
 {
     public static int Count(string text) => new StringInfo(text).LengthInTextElements;
-    public static string Take(string text, int count) { var s = new StringInfo(text);return s.SubstringByTextElements(0,Math.Clamp(count,0,s.LengthInTextElements)); }
-    public static string Tail(string text,int count) {var s=new StringInfo(text);return s.SubstringByTextElements(Math.Max(0,s.LengthInTextElements-count));}
+    public static string Take(string text, int count) { if (text.Length == 0 || count <= 0) return ""; var s = new StringInfo(text);return s.SubstringByTextElements(0,Math.Clamp(count,0,s.LengthInTextElements)); }
+    public static string Tail(string text,int count) { if (text.Length == 0 || count <= 0) return ""; var s=new StringInfo(text);return s.SubstringByTextElements(Math.Max(0,s.LengthInTextElements-count));}
     public static string Compact(string text) => string.Join(' ', text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
 }
 public sealed record MemoryCheckpoint(int Through,[property:JsonPropertyName("boundaryID")] Guid BoundaryId,string Summary)

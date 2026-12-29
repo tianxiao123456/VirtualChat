@@ -3,15 +3,16 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using VirtualChat.Core;
 using VirtualChat.Windows.Services;
-using Windows.Storage.Pickers;
+using global::Windows.Storage.Pickers;
 
 namespace VirtualChat.Windows;
 
 public sealed partial class MainWindow : Window
 {
-    private ConversationStore? chat, work;
+    private ConversationStore? chat, work, onlineWork;
+    private bool RemoteWork => working && Online.IsChecked == true;
     private bool working, updating;
-    private ConversationStore? Store => working ? work : chat;
+    private ConversationStore? Store => working ? RemoteWork ? onlineWork : work : chat;
     private readonly Dictionary<Guid, ComposerDraft> drafts = [];
     private ComposerDraft draft = new();
     private readonly LocalSettings settingsStore = new();
@@ -37,10 +38,11 @@ public sealed partial class MainWindow : Window
         {
             chat = new(Path.Combine(LocalSettings.Root, "conversations-v1.json"));
             config = settingsStore.Load();
+            InitStudio();
             ShowConversation(false);
         }
         catch (Exception e) { Status.Text = e.Message; Send.IsEnabled = false; }
-        Closed += (_, _) => { usageTimer.Stop(); active?.Cancel(); api.Dispose(); };
+        Closed += (_, _) => { usageTimer.Stop(); active?.Cancel();previewWindow?.Close(); LeaveStudio(); playerTimer.Stop(); speech.Dispose(); player?.Dispose(); api.Dispose(); };
     }
 
     private void ShowUsage(object sender, RoutedEventArgs e)
@@ -73,13 +75,10 @@ public sealed partial class MainWindow : Window
     private void Navigate(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string route }) return;
+        if(active!=null && prefs.WorkAgent && working){Status.Text="请先停止当前工作任务。";return;}
         if (route is "chat" or "work") { ShowConversation(route == "work"); return; }
         if (route == "settings") { OpenSettings(ReferenceEquals(sender, Workspace) ? "工作区" : ""); return; }
-        SettingsPanel.Visibility = ChatPanel.Visibility = Visibility.Collapsed;
-        PendingPanel.Visibility = Visibility.Visible;
-        PendingTitle.Text = PageTitle.Text = route switch {
-            "call" => "语音通话", "extensions" => "扩展", "tts" => "文字转语音", "audio" => "音频库", _ => "VirtualChat"
-        };
+        OpenStudio(route);
     }
 
     private void ShowConversation(bool isWork)
@@ -93,19 +92,25 @@ public sealed partial class MainWindow : Window
         {
             if (isWork) work ??= new(Path.Combine(LocalSettings.Root, "work-notes-v1.json"));
             if (!isWork && chat == null) return;
+
+            LeaveStudio();
+            if (isWork) onlineWork ??= new(Path.Combine(LocalSettings.Root, "work-chats-v1.json"));
             working = isWork;
+            SelectPage(working ? "work" : "chat");
             ChatPanel.Visibility = Visibility.Visible;
-            PendingPanel.Visibility = SettingsPanel.Visibility = Visibility.Collapsed;
-            Workspace.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
-            ChooseModel.IsEnabled = !working;
-            PageTitle.Text = working ? "工作区" : "会客室";
-            Composer.PlaceholderText = working ? "记录工作想法…" : "给 VirtualChat 发消息…";
-            string action = working ? "保存工作记录到本机" : "发送消息";
+            StudioPanel.Visibility = SettingsPanel.Visibility = Visibility.Collapsed;
+            Actions.Visibility = Visibility.Visible;
+            WorkTools.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
+            ChooseModel.IsEnabled = !working || RemoteWork;
+            readRow.Visibility = !working && active == null ? Visibility.Visible : Visibility.Collapsed;
+            PageTitle.Text = L(working ? "工作区" : "会客室");
+            Composer.PlaceholderText = RemoteWork ? "向工作模型提问…" : working ? "描述想完成的工作…" :  $"给{(Character=="小松绿"?"小绿":Character)}发消息…";
+            string action = working && !RemoteWork ? "保存工作记录到本机" : "发送消息";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Send, action);
             ToolTipService.SetToolTip(Send, action);
             if (active == null)
             {
-                Status.Text = working ? "仅保存在本机，不执行任务" : "已就绪";
+                Status.Text = RemoteWork ? prefs.WorkAgent?"工具已开启 · 操作和结果逐次确认":"独立工作会话 · 仅发送手动附加的文件" : working ? "仅保存在本机，不执行任务" : "已就绪";
                 Refresh();
             }
         }
@@ -119,17 +124,34 @@ public sealed partial class MainWindow : Window
         try
         {
             var selected = store.Selected;
+            conversationName.Text=selected.Title;
             var rows = store.Search(SearchBox.Text).Where(x => x.Messages.Count > 0).ToArray();
-            History.ItemsSource = rows;
-            History.SelectedItem = rows.FirstOrDefault(x => x.Id == selected.Id);
-            ModelLabel.Text = working ? "仅本机" : string.IsNullOrWhiteSpace(config.Model) ? "选择模型" : config.Model;
+            History.Children.Clear();
+            foreach(var item in rows)
+            {
+                var name=Label(item.Title,12,item.Id==selected.Id);
+                name.MaxWidth=144;
+                var entry=new Button {Content=name,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left};
+                Bare(entry);entry.Height=30;entry.Padding=new Thickness(12,0,6,0);
+                if(item.Id==selected.Id)entry.Background=hover;
+                ToolTipService.SetToolTip(entry,item.Title);
+                entry.Click+=(_,_)=>{
+                    if(active!=null)return;
+                    try {store.Select(item.Id);ShowConversation(working);}
+                    catch(Exception ex){Status.Text=ex.Message;}
+                };
+                History.Children.Add(entry);
+            }
+            ModelLabel.Text = working && !RemoteWork ? "仅本机" : string.IsNullOrWhiteSpace(EffectiveSettings.Model) ? "选择模型" : EffectiveSettings.Model;
             if (!drafts.TryGetValue(selected.Id, out var current)) drafts[selected.Id] = current = new();
             draft = current;
             Composer.Text = draft.Text;
             RefreshFiles();
             Messages.Children.Clear();
             foreach (var m in selected.Messages)
-                AppendBubble(m.Role, string.Join("\n", m.Attachments.Select(a => "📎 " + a.DisplayName).Append(m.Content)));
+                AddMessage(m);
+            Messages.VerticalAlignment=selected.Messages.Count==0 ? VerticalAlignment.Center : VerticalAlignment.Top;
+            if (selected.Messages.Count == 0) Messages.Children.Add(Welcome());
             ConversationScroll.ChangeView(null, ConversationScroll.ScrollableHeight, null, true);
         }
         finally { updating = false; }
@@ -137,21 +159,32 @@ public sealed partial class MainWindow : Window
 
     private TextBlock AppendBubble(string role, string text)
     {
-        var body = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 16, IsTextSelectionEnabled = true };
-        Messages.Children.Add(new Border {
-            Child = body, Padding = new Thickness(14,10,14,10), CornerRadius = new CornerRadius(17), MaxWidth = 650,
-            HorizontalAlignment = role == "user" ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"]
-        });
+        var mine=role=="user";
+        var body = new TextBlock { Text=text,TextWrapping=TextWrapping.Wrap,FontSize=14,LineHeight=20,IsTextSelectionEnabled=true };
+        var group=new StackPanel { Spacing=5, MaxWidth=Math.Clamp(Root.ActualWidth-sideWidth.Width.Value-160,260,625) };
+        var label=Label(mine ? "你" : Character+" · AI",11,true);
+        label.Foreground=quiet;
+        label.HorizontalAlignment=mine?HorizontalAlignment.Right:HorizontalAlignment.Left;
+        group.Children.Add(label);
+        var bubble=Card(body,18,0);bubble.Padding=new Thickness(15,10,15,10);
+        bubble.Background=mine?userColor:surface;bubble.BorderThickness=new Thickness(0);
+        group.Children.Add(bubble);
+        if (mine)
+        {
+            var receipt=Label("已发送",10);receipt.Foreground=quiet;receipt.HorizontalAlignment=HorizontalAlignment.Right;
+            group.Children.Add(receipt);group.HorizontalAlignment=HorizontalAlignment.Right;
+            Messages.Children.Add(group);
+        }
+        else
+        {
+            var avatar=Mark(34);avatar.VerticalAlignment=VerticalAlignment.Top;
+            var line=Row(11,avatar,group);line.HorizontalAlignment=HorizontalAlignment.Left;
+            Messages.Children.Add(line);
+        }
         return body;
     }
 
     private void SearchChanged(object sender, TextChangedEventArgs e) { if (!updating && active == null) Refresh(); }
-    private void SelectConversation(object sender, SelectionChangedEventArgs e)
-    {
-        if (updating || active != null || Store == null || History.SelectedItem is not SavedConversation c) return;
-        try { Store.Select(c.Id); ShowConversation(working); } catch (Exception ex) { Status.Text = ex.Message; }
-    }
     private void NewConversation(object sender, RoutedEventArgs e)
     {
         if (active != null || Store == null) return;
@@ -167,6 +200,8 @@ public sealed partial class MainWindow : Window
 
     private void RefreshFiles()
     {
+        Quote.Visibility = draft.Quote == null ? Visibility.Collapsed : Visibility.Visible;
+        Quote.Content = "↩ " + TextElements.Take(draft.Quote?.Excerpt ?? "", 28) + "   ×";
         Attachments.Children.Clear();
         foreach (var file in draft.Files)
         {
@@ -186,12 +221,9 @@ public sealed partial class MainWindow : Window
         {
             var picker = new FileOpenPicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-            foreach (string ext in new[] { ".txt", ".md", ".json", ".csv", ".log" }) picker.FileTypeFilter.Add(ext);
-            var file = await picker.PickSingleFileAsync();
-            if (file == null || target != draft) return;
-            draft.AddTextFile(file.Path);
-            RefreshFiles();
-            Status.Text = working ? "附件仅保存在本机" : "发送后附件正文将提交给 " + new Uri(config.BaseURL).Host;
+            foreach (string ext in (Imports.Text+" "+Imports.Images+" pdf").Split(' ').Select(x=>"."+x)) picker.FileTypeFilter.Add(ext);
+            var files=await picker.PickMultipleFilesAsync();
+            if(files.Count>0)await IncludeFiles(target,files);
         }
         catch (Exception ex) { Status.Text = ex.Message; }
     }
@@ -201,89 +233,94 @@ public sealed partial class MainWindow : Window
         if (Store == null) return;
         var dialog = new ContentDialog {
             XamlRoot = Root.XamlRoot, Title = "上下文预览", CloseButtonText = "完成",
-            Content = draft.Preview(Store.Selected, working, UseSummary.IsOn)
+            Content = draft.Preview(Store.Selected, working && !RemoteWork, prefs.Summary) + (working ? "" : $"\n人设 {prefs.Persona.Length} 字符 · 偏好 {prefs.Memory.Length} 字符 · 自动记忆 {(prefs.RecallScopes.Contains(RecallScope)?ReadRecall(Store.Selected.Id).Length:0)} 字符")
         };
         await dialog.ShowAsync();
     }
 
-    private async void SendMessage(object sender, RoutedEventArgs e)
+    private ApiSettings EffectiveSettings => RemoteWork && ApiPolicy.ValidModel(prefs.WorkModel) ? config with { Model = prefs.WorkModel } : config;
+    private async void SendMessage(object sender, RoutedEventArgs e) => await Submit(false);
+    private async void Retry(object sender, RoutedEventArgs e) => await Submit(true);
+    private async Task Submit(bool retry)
     {
-        if (Store is not { } store || active != null || !draft.CanSubmit) return;
-        if (!working && !ApiPolicy.ValidModel(config.Model)) { Status.Text = "请先配置 API 模型。"; return; }
+        if (Store is not { } store || active != null || (!retry && !draft.CanSubmit)) return;
+        var local = working && !RemoteWork;
+        if (!local && !ApiPolicy.ValidModel(EffectiveSettings.Model)) { Status.Text = "请先配置 API 模型。"; return; }
         using var token = new CancellationTokenSource();
         active = token;
-        Send.IsEnabled = false;
+        Send.IsEnabled = Online.IsEnabled = false;
+        readRow.Visibility = Visibility.Collapsed;
+        CancelButton.Visibility = Visibility.Visible;
         try
         {
             var selected = store.Selected;
-            var next = selected.Messages.Append(draft.Message()).ToArray();
-            store.UpdateMessages(selected.Id, next);
-            drafts.Remove(selected.Id);
-            Refresh();
-            if (working) { Status.Text = "工作记录已保存到本机"; return; }
+            var next = selected.Messages.ToList();
+            if (retry)
+            {
+                if (next.LastOrDefault()?.Role == "assistant") next.RemoveAt(next.Count - 1);
+                if (local || next.LastOrDefault()?.Role != "user") { Status.Text = "没有可重试的请求。"; return; }
+            }
+            else
+            {
+                next.Add(draft.Message());
+                store.UpdateMessages(selected.Id, next);
+                drafts.Remove(selected.Id);
+                Refresh();
+            }
+            if (local) { Status.Text = "工作记录已保存到本机"; return; }
             Status.Text = "正在等待 AI 回复…";
             var display = AppendBubble("assistant", "");
-            var context = ConversationMemory.Context(store.Selected);
+            var input = store.Selected with { Messages = next };
+            var context = prefs.Summary ? ConversationMemory.Context(input) : (Messages: (IReadOnlyList<ChatMessage>)next.TakeLast(24).ToArray(), Summary: (string?)null);
+            var recall=!working && prefs.AutoMemory && prefs.RecallScopes.Contains(RecallScope) ? ReadRecall(selected.Id):"";
             var answer = new System.Text.StringBuilder();
-            await foreach (var chunk in api.Reply(config, settingsStore.LoadKey(config.BaseURL), context.Messages,
-                "你是 VirtualChat 助手。以自然、简明的方式回应用户。",
-                conversationMemory: UseSummary.IsOn ? context.Summary : null, cancellation: token.Token))
-            { answer.Append(chunk); display.Text = answer.ToString(); }
+            var stream=RemoteWork && prefs.WorkAgent?
+                AgentReply(EffectiveSettings,context.Messages,"你是工作助手。",false,context.Summary,token.Token):
+                api.Reply(EffectiveSettings, settingsStore.LoadKey(config), context.Messages,
+                working ? "你是工作助手。只能参考用户提供的附件。不要声称操作过设备或执行过命令。" : prefs.Persona,
+                conversationMemory: context.Summary, userMemory: working ? null : (prefs.Profile+"\n"+prefs.Memory+"\n"+recall).Trim(), cancellation: token.Token, work: working);
+            await foreach (var chunk in stream)
+            {
+                answer.Append(chunk);
+                display.Text = answer.ToString();
+                ConversationScroll.ChangeView(null, ConversationScroll.ScrollableHeight, null, true);
+            }
+            token.Token.ThrowIfCancellationRequested();
             if (answer.Length == 0) throw new InvalidOperationException("API 无正文回复。");
-            store.UpdateMessages(selected.Id, next.Append(ChatMessage.Create("assistant", answer.ToString())).ToArray());
+            next.Add(ChatMessage.Create("assistant", answer.ToString()));
+            store.UpdateMessages(selected.Id, next);
             store.CompactMemory(selected.Id);
             Status.Text = "已就绪";
-            Refresh();
+            if (!working && prefs.ReadReplies && !(prefs.NightMute && prefs.Night(DateTimeOffset.Now)) && ChatPanel.Visibility == Visibility.Visible) StartSpeech(answer.ToString());
         }
-        catch (OperationCanceledException) { Status.Text = "已取消"; }
+        catch (OperationCanceledException) { Status.Text = token.IsCancellationRequested?"已取消":"请求超时或操作已取消，原消息仍可重试。"; }
         catch (Exception ex) { Status.Text = ex.Message; }
-        finally { active = null; Send.IsEnabled = draft.CanSubmit; }
+        finally
+        {
+            active = null;
+            Online.IsEnabled = true;
+            CancelButton.Visibility = generation == null ? Visibility.Collapsed : Visibility.Visible;
+            readRow.Visibility = working || generation != null ? Visibility.Collapsed : Visibility.Visible;
+            try { Refresh(); } catch (Exception ex) { Status.Text = ex.Message; }
+        }
     }
 
     private void ModelSettings(object sender, RoutedEventArgs e) { OpenSettings("模型"); ModelId.Focus(FocusState.Programmatic); }
     private void Memory(object sender, RoutedEventArgs e) => OpenSettings("记忆");
     private void OpenSettings(string query)
     {
-        if (SettingsPanel.Visibility != Visibility.Visible)
+        LeaveStudio();
+        if (settingsSheet.Visibility!=Visibility.Visible)
         {
-            BaseUrl.Text = config.BaseURL;
-            ModelId.Text = config.Model;
-            ApiKey.Password = "";
-            SettingsStatus.Text = "";
+            originalSettings=prefs;
+            returnRoute=currentRoute;
+            FillOptions();
         }
-        ChatPanel.Visibility = PendingPanel.Visibility = Visibility.Collapsed;
-        SettingsPanel.Visibility = Visibility.Visible;
-        PageTitle.Text = "设置";
-        SettingsQuery.Text = query;
-        Summary.Text = chat == null ? "" : ConversationMemory.Latest(chat.Selected)?.Summary ?? "当前陪聊会话暂无摘要。";
-    }
-
-    private void FilterSettings(object sender, TextChangedEventArgs e)
-    {
-        if (NoSettings == null || WorkspaceGroup == null || UsageGroup == null) return;
-        Visibility Match(string labels) => ComposerDraft.Matches(SettingsQuery.Text, labels) ? Visibility.Visible : Visibility.Collapsed;
-        ConnectionGroup.Visibility = Match("连接与模型 API 服务 Base URL 模型 ID Key 密钥 地址 model");
-        UsageGroup.Visibility = Match("用量统计 今日总用量 累积总用量 Token 消耗 API 服务商 模型 明细 usage");
-        AppearanceGroup.Visibility = Match("外观 夜间模式 深色 主题 dark theme");
-        MemoryGroup.Visibility = Match("陪聊 会话摘要 长期记忆 memory");
-        WorkspaceGroup.Visibility = Match("工作区 本地记录 workspace");
-        NoSettings.Visibility = new[] { ConnectionGroup, UsageGroup, AppearanceGroup, MemoryGroup, WorkspaceGroup }
-            .Any(g => g.Visibility == Visibility.Visible) ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void SaveSettings(object sender, RoutedEventArgs e)
-    {
-        if (active != null) { SettingsStatus.Text = "请等待当前回复完成。"; return; }
-        try
-        {
-            var value = new ApiSettings(BaseUrl.Text, ModelId.Text.Trim());
-            settingsStore.Save(value, string.IsNullOrEmpty(ApiKey.Password) ? null : ApiKey.Password);
-            config = value; ApiKey.Password = ""; SettingsStatus.Text = "已保存。"; Refresh();
-        }
-        catch (Exception ex) { SettingsStatus.Text = ex.Message; }
-    }
-    private void ThemeChanged(object sender, RoutedEventArgs e)
-    {
-        if (sender is ToggleSwitch toggle) Root.RequestedTheme = toggle.IsOn ? ElementTheme.Dark : ElementTheme.Light;
+        selectedSection=query switch { "" or "模型" => "连接", "记忆" => "长期记忆", "声音" => "声音与声库", _ => query };
+        SettingsPanel.Visibility=settingsSheet.Visibility=Visibility.Visible;
+        Enter(settingsSheet,380,14);
+        SettingsQuery.Text="";
+        ApplyFilter("");
+        SettingsPanel.ChangeView(null,0,null,true);
     }
 }

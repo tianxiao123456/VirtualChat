@@ -25,8 +25,21 @@ public sealed class ComposerDraft
         files.Add(item);
     }
 
+    public void AddSnapshot(ChatAttachment item)
+    {
+        ChatAttachment.Validate([.. files, item]);
+        files.Add(item);
+    }
+    public ReplyReference? Quote { get; set; }
+    public void AddJpeg(string name, byte[] jpeg)
+    {
+        var item = new ChatAttachment(Guid.NewGuid(), name, "image", "image/jpeg", null, jpeg);
+        ChatAttachment.Validate([.. files, item]);
+        files.Add(item);
+    }
+
     public void Remove(Guid id) => files.RemoveAll(a => a.Id == id);
-    public ChatMessage Message() => new(Guid.NewGuid(), "user", Text.Trim(), [..files]);
+    public ChatMessage Message() => new(Guid.NewGuid(), "user", Text.Trim(), [..files], Quote);
 
     public string Preview(SavedConversation conversation, bool local, bool includeSummary = true)
     {

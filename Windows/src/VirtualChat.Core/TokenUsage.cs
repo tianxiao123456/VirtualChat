@@ -86,7 +86,7 @@ public sealed class UsageLedger
 }
 
 // Dispose is called once by the async iterator, including after a cancelled stream.
-internal sealed class ResponseUsage(Uri url, string model, bool call, Action<UsageReport>? publish) : IDisposable
+internal sealed class ResponseUsage(Uri url, string model, bool call, Action<UsageReport>? publish, bool work = false) : IDisposable
 {
     private long? total, input, output;
     private long read, written;
@@ -114,6 +114,6 @@ internal sealed class ResponseUsage(Uri url, string model, bool call, Action<Usa
         }
     }
 
-    public void Dispose() => publish?.Invoke(new(call ? "语音通话" : "陪聊", url.Authority, model,
+    public void Dispose() => publish?.Invoke(new(call ? "语音通话" : work ? "工作" : "陪聊", url.Authority, model,
         awaitingDelta ? null : total ?? (input + output + read + written)));
 }
